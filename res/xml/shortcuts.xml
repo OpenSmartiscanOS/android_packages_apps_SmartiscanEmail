@@ -1,0 +1,5 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="compose" android:shortcutShortLabel="@string/compose" android:icon="@android:drawable/ic_dialog_email">
+        <intent android:action="android.intent.action.SENDTO" android:data="mailto:" android:targetPackage="org.smartiscan.email" android:targetClass="org.smartiscan.email.MailActivity" />
+    </shortcut>
+</shortcuts>

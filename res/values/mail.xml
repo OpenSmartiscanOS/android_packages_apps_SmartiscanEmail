@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">邮件</string>
+    <string name="compose">写邮件</string>
+    <style name="MailTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">#fff2f2f2</item>
+        <item name="android:colorAccent">#517ad9</item>
+    </style>
+</resources>

@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.smartiscan.email.tests">
+    <application android:testOnly="true">
+        <uses-library android:name="org.smartiscan.ui" />
+        <uses-library android:name="org.smartiscan.sdk" />
+    </application>
+    <instrumentation android:name=".Runner" android:targetPackage="org.smartiscan.email" />
+</manifest>

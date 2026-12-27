@@ -1,0 +1,126 @@
+package org.smartiscan.email
+
+import android.accounts.*
+import android.app.*
+import android.content.*
+import android.database.sqlite.*
+import android.net.Uri
+import android.security.keystore.*
+import java.io.File
+import java.security.KeyStore
+import java.util.UUID
+import java.util.concurrent.Executors
+import javax.crypto.*
+import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
+
+val worker=Executors.newSingleThreadExecutor()
+val network=Executors.newSingleThreadExecutor()
+const val TYPE="org.smartiscan.email"
+const val INBOX="INBOX"
+val searchUri:Uri=Uri.parse("content://org.smartiscan.email.search/messages")
+val folders=linkedMapOf(INBOX to "收件箱","unread" to "未读邮件","starred" to "星标邮件","vip" to "重要联系人","attached" to "有附件的邮件","draft" to "草稿箱","queue" to "发件箱","sent" to "已发送","trash" to "已删除","blocked" to "已屏蔽邮件")
+data class User(val id:Long,val address:String,val note:String,val interval:Int,val signature:String,val notify:Boolean,val badges:Boolean,val boxes:List<String>)
+data class Row(val id:Long,val account:Long,val sender:String,val title:String,val snippet:String,val date:String,val flags:Int,val folder:String,val attached:Boolean,val mid:String,val parent:String)
+object Vault {
+    @Synchronized private fun key():java.security.Key {
+        val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+        return ks.getKey(TYPE,null) ?: KeyGenerator.getInstance("AES","AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(TYPE,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+    fun seal(user:String,value:String):ByteArray = Cipher.getInstance("AES/GCM/NoPadding").run {
+        init(Cipher.ENCRYPT_MODE,key());updateAAD(user.toByteArray());iv+doFinal(value.toByteArray())
+    }
+    fun open(user:String,data:ByteArray):String=Cipher.getInstance("AES/GCM/NoPadding").run {
+        init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,data,0,12));updateAAD(user.toByteArray());String(doFinal(data,12,data.size-12),Charsets.UTF_8)
+    }
+}
+class Store private constructor(val ctx:Context):SQLiteOpenHelper(ctx,"mail.db",null,1){
+    companion object {
+        @Volatile private var instance:Store?=null
+        fun get(c:Context):Store=instance ?: synchronized(this){ instance ?: Store(c.applicationContext).also { instance=it } }
+    }
+    override fun onConfigure(db:SQLiteDatabase){db.setForeignKeyConstraintsEnabled(true)}
+    override fun onCreate(db:SQLiteDatabase){
+        db.execSQL("CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT,address TEXT UNIQUE,secret BLOB,config TEXT,anchor BLOB,note TEXT,interval INTEGER DEFAULT 15,signature TEXT DEFAULT '',notify INTEGER DEFAULT 1,badges INTEGER DEFAULT 1,boxes TEXT DEFAULT '')")
+        db.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER REFERENCES users ON DELETE CASCADE,source TEXT,uid TEXT,folder TEXT,sender TEXT,title TEXT,snippet TEXT,date TEXT,flags INTEGER,attached INTEGER,mid TEXT,parent TEXT,path TEXT,bcc TEXT,UNIQUE(account,source,uid))")
+        db.execSQL("CREATE INDEX by_folder ON messages(account,folder,id)")
+        db.execSQL("CREATE TABLE lists(account INTEGER REFERENCES users ON DELETE CASCADE,kind TEXT,value TEXT,PRIMARY KEY(account,kind,value))")
+    }
+    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int)=error("Unsupported database version")
+    val db get()=writableDatabase
+    private fun changed(){ctx.contentResolver.notifyChange(searchUri,null)}
+    fun users()=db.rawQuery("SELECT id,address,note,interval,signature,notify,badges,boxes FROM users ORDER BY id",null).use { c->buildList {
+        while(c.moveToNext()) add(User(c.getLong(0),c.getString(1),c.getString(2),c.getInt(3),c.getString(4),c.getInt(5)!=0,c.getInt(6)!=0,c.getString(7).lines().filter { it.isNotBlank() }))
+    }}
+    fun register(p:Profile):Long {
+        val json=JSONObject().put("incoming",p.incoming.host).put("inPort",p.incoming.port).put("startIn",p.incoming.upgrade)
+            .put("outgoing",p.outgoing.host).put("outPort",p.outgoing.port).put("startOut",p.outgoing.upgrade)
+            .put("pop",p.pop).put("oauth",p.oauth).put("name",p.name)
+        val am=AccountManager.get(ctx);val a=Account(p.address,TYPE)
+        require(am.addAccountExplicitly(a,null,null))
+        try {
+            val id=db.insertOrThrow("users",null,ContentValues().apply {put("address",p.address);put("note",p.note);put("anchor",p.anchor);put("secret",Vault.seal(p.address,p.secret));put("config",json.toString())})
+            listOf("谢谢！","已收到。","稍后回复你。").forEach { listChange(id,"quick",it,true) };return id
+        }catch(e:Exception){am.removeAccountExplicitly(a);throw e}
+    }
+    fun profile(id:Long):Profile=db.rawQuery("SELECT address,secret,config,anchor,note FROM users WHERE id=?",arrayOf(id.toString())).use { c->
+        check(c.moveToFirst());val user=c.getString(0);val j=JSONObject(c.getString(2))
+        Profile(user,Vault.open(user,c.getBlob(1)),Endpoint(j.getString("incoming"),j.getInt("inPort"),j.getBoolean("startIn")),
+            Endpoint(j.getString("outgoing"),j.getInt("outPort"),j.getBoolean("startOut")),j.getBoolean("pop"),j.getBoolean("oauth"),if(c.isNull(3))null else c.getBlob(3),j.getString("name"),c.getString(4))
+    }
+    fun option(id:Long,key:String,v:Any){require(key in setOf("notify","badges","interval","signature","boxes","note","secret"));db.execSQL("UPDATE users SET "+key+"=? WHERE id=?",arrayOf(v,id))}
+    fun values(id:Long,kind:String)=db.rawQuery("SELECT value FROM lists WHERE account=? AND kind=? ORDER BY rowid LIMIT 500",arrayOf(id.toString(),kind)).use { c->buildList {while(c.moveToNext())add(c.getString(0))} }
+    fun listChange(id:Long,kind:String,value:String,add:Boolean){
+        val v=if(kind=="quick")value.trim().take(2048) else addresses(value).single().lowercase();require(v.isNotEmpty())
+        db.execSQL(if(add)"INSERT OR IGNORE INTO lists VALUES(?,?,?)" else "DELETE FROM lists WHERE account=? AND kind=? AND value=?",arrayOf(id,kind,v))
+        if(kind=="blocked")db.execSQL("UPDATE messages SET folder=? WHERE account=? AND folder=? AND lower(sender)=?",arrayOf(if(add)kind else INBOX,id,if(add)INBOX else kind,v));changed()
+    }
+    private fun dir(a:Long)=File(ctx.filesDir,"messages/"+a).apply { mkdirs() }
+    private fun byId(id:Long)=arrayOf(id.toString())
+    fun remove(u:User){
+        AccountManager.get(ctx).removeAccountExplicitly(Account(u.address,TYPE));db.delete("users","id=?",byId(u.id));dir(u.id).deleteRecursively();changed()
+    }
+    fun rows(a:Long,box:String,q:String=""):List<Row>{
+        val where=when(box){"unread"->"folder='INBOX' AND flags&1=0";"starred"->"flags&2!=0 AND folder NOT IN ('trash','blocked')";"attached"->"attached=1 AND folder NOT IN ('trash','blocked')";"vip"->"folder='INBOX' AND lower(sender) IN (SELECT value FROM lists WHERE kind='vip' AND account=messages.account)";else->"folder=?"}
+        val args=mutableListOf(a.toString());if(where=="folder=?")args+=box;args+=q.take(200)
+        return db.rawQuery("SELECT id,account,sender,title,snippet,date,flags,folder,attached,mid,parent FROM messages WHERE account=? AND "+where+" AND instr(lower(title||sender||snippet),lower(?))>0 ORDER BY id DESC LIMIT 500",args.toTypedArray()).use { c->buildList {
+            while(c.moveToNext())add(Row(c.getLong(0),c.getLong(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getInt(6),c.getString(7),c.getInt(8)!=0,c.getString(9),c.getString(10)))
+        }}
+    }
+    fun raw(id:Long)=db.rawQuery("SELECT account,path,bcc FROM messages WHERE id=?",byId(id)).use{ c->check(c.moveToFirst());File(dir(c.getLong(0)),c.getString(1)).inputStream().limited(MAX_RAW) to c.getString(2) }
+    fun known(a:Long,box:String,uid:String)=db.rawQuery("SELECT 1 FROM messages WHERE account=? AND source=? AND uid=?",arrayOf(a.toString(),box,uid)).use{it.moveToFirst()}
+    fun save(a:Long,box:String,m:Letter,raw:ByteArray,uid:String=UUID.randomUUID().toString(),flags:Int=1,replace:Long=0):Long {
+        val sender=single(m.from.substringAfterLast('<').substringBefore('>').trim()).take(254)
+        val target=if(box==INBOX && sender.lowercase() in values(a,"blocked"))"blocked" else box
+        val f=File(dir(a),UUID.randomUUID().toString());val v=ContentValues().apply {
+            put("account",a);put("source",box);put("uid",uid);put("folder",target);put("sender",sender);put("title",m.subject.take(512));put("snippet",m.plain.take(240));put("date",m.date.take(80));put("flags",flags);put("attached",m.files.isNotEmpty());put("mid",m.mid);put("parent",m.parent);put("path",f.name);put("bcc",m.bcc)
+        }
+        var old:File?=null
+        val id=try {
+            f.writeBytes(raw)
+            if(replace>0){val args=arrayOf(replace.toString(),a.toString());val filter="id=? AND account=? AND folder='draft'"
+                db.rawQuery("SELECT path FROM messages WHERE "+filter,args).use { if(it.moveToFirst())old=File(dir(a),it.getString(0)) }
+                check(db.update("messages",v,filter,args)==1);replace
+            }else db.insertOrThrow("messages",null,v)
+        }catch(e:Exception){f.delete();throw e}
+        old?.delete();changed();return id
+    }
+    fun move(id:Long,folder:String){db.execSQL("UPDATE messages SET folder=? WHERE id=?",arrayOf(folder,id));changed()}
+    fun flags(id:Long,mask:Int,set:Boolean){db.execSQL(if(set)"UPDATE messages SET flags=flags|? WHERE id=?" else "UPDATE messages SET flags=flags&~? WHERE id=?",arrayOf(mask,id));changed()}
+    @Synchronized fun sync(id:Long,folder:String=INBOX){
+        val u=users().first { it.id==id };val p=OAuth.active(this,id,profile(id))
+        for(row in rows(id,"queue").asReversed()){
+            val (data,bcc)=raw(row.id);val m=Wire.parse(data)
+            Transport.send(p,Letter(to=m.to,cc=m.cc,bcc=bcc),data);move(row.id,"sent")
+        }
+        var unread=0
+        Transport.pull(p,folder,{known(id,folder,it)},{uid,data,flags->
+            val m=Wire.parse(data);save(id,folder,m,data,uid,flags)
+            if(flags and 1==0 && m.from.substringAfterLast('<').substringBefore('>').lowercase() !in values(id,"blocked"))unread++
+        },{option(id,"boxes",it.joinToString("\n"))})
+        if(unread>0 && u.notify) Alerts.received(ctx,u,rows(id,"unread").size)
+    }
+}
