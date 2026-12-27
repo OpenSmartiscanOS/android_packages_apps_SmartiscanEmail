@@ -35,8 +35,9 @@ class Session(socketserver.BaseRequestHandler):
             s=tls.wrap_socket(s,server_side=True)
         def read():return f.readline(65537)
         try:
-            if port==19414:
-                send('220 local');f=s.makefile('rb');secure_mode=False
+            if port in (19414,19415):
+                if port==19415:secure()
+                send('220 local');f=s.makefile('rb');secure_mode=port==19415
                 while line:=read():
                     verb=line.split()[0].upper()
                     if verb==b'EHLO':send('250-local');send('250 AUTH PLAIN' if secure_mode else '250 STARTTLS')
@@ -57,18 +58,30 @@ class Session(socketserver.BaseRequestHandler):
                         send('250 accepted')
                     elif verb==b'QUIT':break
                     else:send('502 unsupported')
-            elif port==19413:
-                secure();send('+OK ready');f=s.makefile('rb')
+            elif port in (19413,19416):
+                if port==19413: secure()
+                send('+OK ready');f=s.makefile('rb')
+                if port==19416:
+                    if read().strip()!=b'STLS':return
+                    send('+OK');f.close();secure();f=s.makefile('rb')
                 while line:=read():
                     verb=line.split()[0];send('+OK')
                     if verb==b'UIDL':send('1 demo');send('.')
                     if verb==b'RETR':s.sendall(messages[0]);send('.')
                     if verb==b'QUIT':break
             else:
-                secure();send('* OK ready');f=s.makefile('rb')
+                if port==19412:secure()
+                send('* OK ready');f=s.makefile('rb')
+                if port==19417:
+                    tag,verb=read().decode().strip().split(' ',1)
+                    if verb!='STARTTLS':return
+                    send(tag+' OK go');f.close();secure();f=s.makefile('rb')
                 while line:=read():
                     tag,cmd=line.decode().strip().split(' ',1)
-                    if cmd.startswith('LIST '):send('* LIST () "/" "INBOX"');send('* LIST () "/" "Work"')
+                    if cmd=='AUTHENTICATE XOAUTH2':
+                        send('+ ')
+                        if not read().strip():return
+                    if cmd.startswith('LIST '):send('* LIST () "/" "queue"');send('* LIST () "/" "INBOX"');send('* LIST () "/" "Work"')
                     if cmd.startswith('SELECT '):
                         box=cmd.split(' ',1)[1].strip('"');send('* OK [UIDVALIDITY 42] stable')
                     if cmd.startswith('UID STORE '):
@@ -89,7 +102,7 @@ class Session(socketserver.BaseRequestHandler):
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address=True
     daemon_threads=True
-servers=[Server(('127.0.0.1',p),Session) for p in (19412,19413,19414)]
+servers=[Server(('127.0.0.1',p),Session) for p in range(19412,19418)]
 for server in servers:threading.Thread(target=server.serve_forever,daemon=True).start()
 print('ready',flush=True)
 time.sleep(900)

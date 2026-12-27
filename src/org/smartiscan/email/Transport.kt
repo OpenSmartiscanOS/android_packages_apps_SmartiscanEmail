@@ -195,8 +195,11 @@ private class Channel(val e: Endpoint, val p: Profile) : Closeable {
             pop("STLS")
             tls()
         }
-        if (p.oauth) pop("AUTH XOAUTH2 " + auth())
-        else {
+        if (p.oauth) {
+            send("AUTH XOAUTH2")
+            check(line().startsWith("+"))
+            pop(auth())
+        } else {
             pop("USER " + p.login)
             pop("PASS " + p.secret)
         }
@@ -217,16 +220,19 @@ private class Channel(val e: Endpoint, val p: Profile) : Closeable {
                 .reversed()) {
             pop("RETR " + num)
             val bytes = ByteArrayOutputStream()
+            var tooLarge = false
             while (true) {
                 val s = lineBytes()
                 if (s.size == 1 && s[0] == 46.toByte()) break
                 val offset = if (s.firstOrNull() == 46.toByte()) 1 else 0
+                if (bytes.size().toLong() + s.size - offset + 2 > MAX_RAW) tooLarge = true
+                if (tooLarge) continue
                 bytes.write(s, offset, s.size - offset)
                 bytes.write(13)
                 bytes.write(10)
                 require(bytes.size() <= MAX_RAW)
             }
-            accept(id, bytes.toByteArray(), 0)
+            if (!tooLarge) accept(id, bytes.toByteArray(), 0)
         }
         pop("QUIT")
     }
@@ -259,17 +265,22 @@ private class Channel(val e: Endpoint, val p: Profile) : Closeable {
             command("STARTTLS")
             tls()
         }
-        command(
-            if (p.oauth) "AUTHENTICATE XOAUTH2 " + auth()
-            else "LOGIN " + quote(p.login) + " " + quote(p.secret)
-        )
+        if (p.oauth) {
+            var answered = false
+            command("AUTHENTICATE XOAUTH2") { line ->
+                if (line.startsWith("+")) {
+                    send(if (answered) "" else auth())
+                    answered = true
+                }
+            }
+        } else command("LOGIN " + quote(p.login) + " " + quote(p.secret))
         val list = mutableListOf<String>()
         command("LIST " + quote(p.prefix) + " \"*\"") { r ->
             if (
                 r.startsWith("* LIST ", true) && list.size < 128 && !r.contains("\\Noselect", true)
             ) {
                 val box = r.substringAfter(") ").substringAfter(' ').removeSurrounding("\"")
-                if (box.length in 1..255) list += box
+                if (remoteMailbox(box)) list += box
             }
         }
         boxes(list)
@@ -317,7 +328,7 @@ private class Channel(val e: Endpoint, val p: Profile) : Closeable {
             committed(change.id, null, null)
         }
         // One bounded line per message avoids a single oversized SEARCH response.
-        val recent = ArrayDeque<Long>()
+        val recent = ArrayDeque<Pair<Long, Long>>()
         val uidField = Regex("(?i)\\bUID +([0-9]+)")
         val sizeField = Regex("(?i)RFC822\\.SIZE +([0-9]+)")
         command("UID FETCH 1:* (UID FLAGS RFC822.SIZE)") { r ->
@@ -331,10 +342,11 @@ private class Channel(val e: Endpoint, val p: Profile) : Closeable {
                 remoteFlags(key, flags)
             } else if (size in 1..MAX_RAW.toLong()) {
                 if (recent.size == 20) recent.removeFirst()
-                recent.addLast(uid)
+                recent.addLast(uid to size)
             }
         }
-        for (uid in recent) {
+        for ((uid, size) in recent) {
+            if (size + 65536L > budget) break
             var data: ByteArray? = null
             var flags = 0
             command("UID FETCH " + uid + " (UID FLAGS BODY.PEEK[])") { r ->

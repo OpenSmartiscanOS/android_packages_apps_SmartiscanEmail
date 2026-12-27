@@ -83,6 +83,29 @@ class Runner : Instrumentation() {
                 check(n > 0)
                 stage = "SMTP STARTTLS"
                 Transport.send(profile())
+                stage = "SMTP TLS and IMAP/POP STARTTLS"
+                for (pop in listOf(true, false)) {
+                    val upgraded =
+                        Profile(
+                            addr,
+                            password,
+                            Endpoint("127.0.0.1", if (pop) 19416 else 19417, true),
+                            Endpoint("127.0.0.1", 19415),
+                            pop = pop,
+                            oauth = !pop,
+                            anchor = trust,
+                        )
+                    Transport.send(upgraded)
+                    var received = 0
+                    Transport.pull(
+                        upgraded,
+                        INBOX,
+                        { false },
+                        { _, _, _ -> received++ },
+                        { check("queue" !in it) },
+                    )
+                    check(received == if (pop) 1 else 3)
+                }
                 stage = "register"
                 val id = store.register(profile())
                 check(store.profile(id).secret == password)
@@ -144,6 +167,11 @@ class Runner : Instrumentation() {
                 store.move(rows[0].id, "trash")
                 check(store.rows(id, "trash").size == 1)
                 store.move(rows[0].id, INBOX)
+                stage = "queue isolation"
+                check(
+                    runCatching { store.sync(id, "queue") }.exceptionOrNull()
+                        is IllegalArgumentException
+                )
                 stage = "IMAP move"
                 store.move(rows[0].id, "Work")
                 store.sync(id)

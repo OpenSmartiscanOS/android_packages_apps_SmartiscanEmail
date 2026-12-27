@@ -27,7 +27,7 @@ function stop_mail(){
 }
 trap stop_mail EXIT
 sleep 1;grep ready fixture.log
-for port in 19412 19413 19414;do device_mail reverse --no-rebind tcp:$port tcp:$port;ports+=("$port");done
+for port in 19412 19413 19414 19415 19416 19417;do device_mail reverse --no-rebind tcp:$port tcp:$port;ports+=("$port");done
 A=org.smartiscan.email
 device_mail shell am instrument -w -e cert "$cert" "$A.tests/.Runner" | tee runner.txt
 if grep -q 'result=PASS' runner.txt;then
@@ -52,4 +52,11 @@ if grep -q 'result=PASS' runner.txt;then
   sleep 1;snap_mail "$mode"
   device_mail shell 'dumpsys window displays | grep mCurrentFocus | head -1'|grep -q "$(if [[ $mode == eml ]];then echo EmlViewerActivity;else echo MailActivity;fi)"
  done
+ device_mail shell "am start -W -n org.smartiscan.search/.SearchActivity" >/dev/null
+ sleep 2
+ device_mail shell 'dumpsys window displays|grep mCurrentFocus|head -1'|grep -q org.smartiscan.search
+ device_mail shell input text sender0
+ sleep 3;device_mail exec-out screencap -p >search.png
+ device_mail shell input keyevent BACK
+ device_mail shell input keyevent HOME
 else exit 1;fi

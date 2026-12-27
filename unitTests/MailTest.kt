@@ -5,6 +5,23 @@ import org.junit.Test
 
 class MailTest {
     @Test
+    fun remoteFolderIsolation() {
+        assertTrue(remoteMailbox("INBOX"))
+        assertTrue(remoteMailbox("Work"))
+        for (name in
+            listOf(
+                "draft",
+                "queue",
+                "sent",
+                "blocked",
+                "trash",
+                "starred",
+                "",
+                "a\nb",
+            )) assertFalse(remoteMailbox(name))
+    }
+
+    @Test
     fun presets() {
         listOf(
                 "qq.com",

@@ -109,6 +109,7 @@ private fun MailActivity.basics(key: String, title: String) {
             line.addView(toggle, px(80), px(80))
             toggle.scaleX = 1.75f
             toggle.scaleY = 1.75f
+            toggle.translationY = px(3).toFloat()
         }
         append(line, if (i == 3) 112 else 110, 30, if (i == 0) 35 else 0)
         return e
@@ -148,6 +149,7 @@ private fun MailActivity.basics(key: String, title: String) {
         if (manual || defaults == null) types(p, key, title) else verify(p)
     }
     val next = action("下一步") { proceed(false) }
+    next.layoutParams = next.layoutParams.apply { width = px(185) }
     next.isEnabled = false
     fun enable() {
         next.isEnabled = address() != null && password.length() > 0

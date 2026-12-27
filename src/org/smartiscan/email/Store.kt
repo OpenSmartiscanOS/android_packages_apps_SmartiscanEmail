@@ -18,7 +18,7 @@ val worker = Executors.newSingleThreadExecutor()
 val network = Executors.newSingleThreadExecutor()
 const val TYPE = "org.smartiscan.email"
 const val INBOX = "INBOX"
-val searchUri: Uri = Uri.parse("content://org.smartiscan.email.search/messages")
+val searchUri: Uri by lazy { Uri.parse("content://org.smartiscan.email.search/messages") }
 val folders =
     linkedMapOf(
         INBOX to "收件箱",
@@ -32,6 +32,10 @@ val folders =
         "trash" to "已删除",
         "blocked" to "已屏蔽邮件",
     )
+
+// Local folders and views cannot be destinations of a server-controlled fetch.
+fun remoteMailbox(name: String) =
+    name == INBOX || (name.length in 1..255 && name !in folders && name.none { it < ' ' })
 
 data class User(
     val id: Long,
@@ -400,21 +404,28 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
 
     @Synchronized
     fun sync(id: Long, folder: String = INBOX) {
+        require(remoteMailbox(folder))
         val u = users().first { it.id == id }
         val p = OAuth.active(this, id, profile(id))
         var sendFailure: Exception? = null
-        for (row in rows(id, "queue").asReversed().take(20)) {
+        val outgoing =
+            db.rawQuery(
+                    "SELECT id FROM messages WHERE account=? AND folder='queue' AND source='queue' AND sender=? ORDER BY id LIMIT 20",
+                    arrayOf(id.toString(), u.address),
+                )
+                .use { c -> buildList<Long> { while (c.moveToNext()) add(c.getLong(0)) } }
+        for (message in outgoing) {
             try {
-                val (data, bcc) = raw(row.id)
+                val (data, bcc) = raw(message)
                 val m = Wire.parse(data)
                 Transport.send(p, Letter(to = m.to, cc = m.cc, bcc = bcc), data)
-                move(row.id, "sent")
+                move(message, "sent")
             } catch (e: Exception) {
                 sendFailure = e
                 break
             }
         }
-        if (u.interval <= 0 && folder == INBOX && sendFailure != null) throw sendFailure
+
         val versions = mutableMapOf<Long, Long>()
         val changes =
             db.rawQuery(
@@ -478,7 +489,8 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
             )
         }
         changed()
-        if (unread > 0 && u.notify) Alerts.received(ctx, u, rows(id, "unread").size)
+        if (unread > 0 && u.notify && folder == INBOX)
+            Alerts.received(ctx, u, rows(id, "unread").size)
         sendFailure?.let { throw it }
     }
 }

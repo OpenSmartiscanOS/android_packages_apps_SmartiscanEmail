@@ -45,7 +45,7 @@ fun MailActivity.open(r: Row) {
 
 private fun MailActivity.transfer(ids: List<Long>) {
     val options =
-        (listOf(INBOX, "trash") + user.boxes).distinct().filterNot {
+        (listOf(INBOX, "trash") + user.boxes.filter(::remoteMailbox)).distinct().filterNot {
             it == folder || it in listOf("queue", "draft")
         }
     choose("移动到", options.map { folders[it] ?: it }) { i ->
@@ -613,9 +613,14 @@ fun MailActivity.settings() {
         return item
     }
     fun accountAction(action: (User) -> Unit) {
-        if (users.isEmpty()) welcome() else action(user)
+        if (users.isNotEmpty()) action(user)
     }
-    append(label("账户设置", 33.75f, 0xff888888.toInt()), 46, 75, 35)
+    val section = label("账户设置", 33.75f, 0xff888888.toInt())
+    bind {
+        section.typeface =
+            org.smartiscan.ui.Fonts.typeface(this, org.smartiscan.ui.Fonts.WEIGHT_BOLD)
+    }
+    append(section, 46, 75, 35)
     users.forEachIndexed { i, u ->
         line(
             u.note.ifBlank { u.address },
@@ -644,7 +649,7 @@ fun MailActivity.settings() {
             }
         }
     val defaultUser = users.find { it.id == options.primary } ?: users.firstOrNull()
-    line("默认账户", defaultUser?.address.orEmpty(), TOP, 90) {
+    line("默认账户", defaultUser?.address.orEmpty(), TOP, 89) {
         accountAction {
             choose("默认账户", users.map { it.address }) { i ->
                 options = options.copy(primary = users[i].id)
@@ -673,7 +678,12 @@ fun MailActivity.settings() {
         accountAction { frequency(it) { settings() } }
     }
     append(
-        label("仅显示邮件内嵌图片，已拦截外部图片。", 33.75f, 0xff888888.toInt()).apply { gravity = Gravity.CENTER },
+        label(
+                if (a == 0L) "Exchange 账户下邮件，通讯录，日历都将以此频率刷新" else "仅显示邮件内嵌图片，已拦截外部图片。",
+                33.75f,
+                0xff888888.toInt(),
+            )
+            .apply { gravity = Gravity.CENTER },
         46,
         30,
         23,

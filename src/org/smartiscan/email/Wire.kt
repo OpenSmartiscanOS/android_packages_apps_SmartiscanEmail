@@ -123,7 +123,7 @@ object Wire {
         var prefix = "Subject: "
         while (subject.isNotEmpty()) {
             var end = minOf(subject.length, 15)
-            if (subject[end - 1].isHighSurrogate()) end--
+            if (end > 1 && subject[end - 1].isHighSurrogate()) end--
             line(prefix + word(subject.take(end)))
             prefix = " "
             subject = subject.drop(end)
