@@ -1,0 +1,439 @@
+[[key]]
+key = "app.email.account_google"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [275.00, 97.50]
+
+[[key]]
+key = "app.email.account_exchange"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [376.67, 82.50]
+
+[[key]]
+key = "app.email.account_126"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [320.83, 71.67]
+
+[[key]]
+key = "app.email.account_163"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [321.67, 71.67]
+
+[[key]]
+key = "app.email.account_qq"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [352.50, 66.67]
+
+[[key]]
+key = "app.email.account_yahoo"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [316.67, 74.17]
+
+[[key]]
+key = "app.email.account_outlook"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [455.00, 78.33]
+
+[[key]]
+key = "app.email.account_icloud"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [355.00, 68.33]
+
+[[key]]
+key = "app.email.ic_unread"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [30.00, 30.00]
+
+[[key]]
+key = "app.email.ic_cell_favorite"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [30.00, 30.00]
+
+[[key]]
+key = "app.email.ic_cell_attachment"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [30.00, 30.00]
+
+[[key]]
+key = "app.email.ic_cell_mute"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [30.00, 30.00]
+
+[[key]]
+key = "app.email.ic_list_reply"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [30.00, 30.00]
+
+[[key]]
+key = "app.email.ic_list_forward"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [30.00, 30.00]
+
+[[key]]
+key = "app.email.ic_list_forward_and_replay"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [30.00, 30.00]
+
+[[key]]
+key = "app.email.ic_add_attachment"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.00]
+
+[[key]]
+key = "app.email.ic_delete_attachment"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [60.00, 60.00]
+
+[[key]]
+key = "app.email.ic_delete"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.00]
+
+[[key]]
+key = "app.email.ic_folder"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.83, 90.83]
+
+[[key]]
+key = "app.email.ic_vip"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [41.67, 40.83]
+
+[[key]]
+key = "app.email.ic_inbox_empty"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [300.00, 300.00]
+
+[[key]]
+key = "app.email.ic_starred_empty"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [300.00, 300.00]
+
+[[key]]
+key = "app.email.ic_unread_empty"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [350.00, 350.00]
+
+[[key]]
+key = "app.email.ic_option_list_attachment"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [45.00, 45.00]
+
+[[key]]
+key = "app.email.ic_option_list_draft"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [45.00, 45.00]
+
+[[key]]
+key = "app.email.ic_option_list_inbox"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [45.00, 45.00]
+
+[[key]]
+key = "app.email.ic_option_list_sending"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [45.00, 45.00]
+
+[[key]]
+key = "app.email.ic_option_list_sent"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [45.00, 45.00]
+
+[[key]]
+key = "app.email.ic_option_list_starred"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [45.00, 45.00]
+
+[[key]]
+key = "app.email.ic_option_list_timer"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [45.00, 45.00]
+
+[[key]]
+key = "app.email.ic_option_list_trash"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [45.00, 45.00]
+
+[[key]]
+key = "app.email.ic_option_list_unread"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [45.00, 45.00]
+
+[[key]]
+key = "app.email.ic_option_list_vip"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [45.00, 45.00]
+
+[[key]]
+key = "app.email.ic_tool_creat"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [160.00, 120.00]
+
+[[key]]
+key = "app.email.ic_tool_favorite"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.83, 90.00]
+
+[[key]]
+key = "app.email.ic_tool_forward"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.00]
+
+[[key]]
+key = "app.email.ic_tool_mark_as_read"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.00]
+
+[[key]]
+key = "app.email.ic_tool_mark_as_unread"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.00]
+
+[[key]]
+key = "app.email.ic_tool_more"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.00]
+
+[[key]]
+key = "app.email.ic_tool_options"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.00]
+
+[[key]]
+key = "app.email.ic_tool_refresh"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.00]
+
+[[key]]
+key = "app.email.ic_tool_reply"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.00]
+
+[[key]]
+key = "app.email.ic_tool_reply_all"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.00]
+
+[[key]]
+key = "app.email.ic_tool_unfavorite"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.00, 90.83]

@@ -1,0 +1,15 @@
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+rust_ffi_shared {
+    name: "libsmartiscan_mail",
+    crate_name: "smartiscan_mail",
+    srcs: ["native/lib.rs"],
+    edition: "2021",
+    rustlibs: ["libjni"],
+    prefer_rlib: true,
+    system_ext_specific: true,
+    lints: "vendor",
+    clippy_lints: "vendor",
+}

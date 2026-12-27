@@ -1,0 +1,496 @@
+[[pack.res]]
+key = "app.email.account_google"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_google"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_google"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_google_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_exchange"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_exchange"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_exchange"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_exchange_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_126"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_126"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_126"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_126_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_163"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_163"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_163"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_163_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_qq"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_qq"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_qq"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_qq_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_yahoo"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_yahoo"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_yahoo"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_yahoo_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_outlook"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_outlook"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_outlook"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_outlook_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_icloud"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_icloud"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.account_icloud"
+apk = "EmailSmartisan.apk"
+resource = "drawable/account_icloud_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_unread"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_unread"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_unread"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_unread_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_cell_favorite"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_cell_favorite"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_cell_favorite"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_cell_favorite_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_cell_attachment"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_cell_attachment"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_cell_attachment"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_cell_attachment_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_cell_mute"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_cell_mute"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_cell_mute"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_cell_mute_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_list_reply"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_list_reply"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_list_reply"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_list_reply_p"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_list_forward"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_list_forward"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_list_forward"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_list_forward_p"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_list_forward_and_replay"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_list_forward_and_replay"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_list_forward_and_replay"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_list_forward_and_replay_p"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_add_attachment"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_add_attachment"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_add_attachment"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_add_attachment_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_delete_attachment"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_delete_attachment"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_delete"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_delete"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_delete"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_delete_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_folder"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_folder"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_folder"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_folder_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_vip"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_vip"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_inbox_empty"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_inbox_empty"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_starred_empty"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_starred_empty"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_unread_empty"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_unread_empty"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_option_list_attachment"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_option_list_attachment"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_option_list_draft"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_option_list_draft"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_option_list_inbox"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_option_list_inbox"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_option_list_sending"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_option_list_sending"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_option_list_sent"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_option_list_sent"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_option_list_starred"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_option_list_starred"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_option_list_timer"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_option_list_timer"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_option_list_trash"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_option_list_trash"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_option_list_unread"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_option_list_unread"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_option_list_vip"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_option_list_vip"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_creat"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_creat"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_creat"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_creat_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_favorite"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_favorite"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_forward"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_forward"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_forward"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_forward_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_mark_as_read"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_mark_as_read"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_mark_as_read"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_mark_as_read_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_mark_as_unread"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_mark_as_unread"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_mark_as_unread"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_mark_as_unread_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_more"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_more"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_more"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_more_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_options"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_options"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_options"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_options_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_refresh"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_refresh"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_refresh"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_refresh_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_reply"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_reply"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_reply"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_reply_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_reply_all"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_reply_all"
+state = "normal"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_reply_all"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_reply_all_pressed"
+state = "pressed"
+width = 1296
+
+[[pack.res]]
+key = "app.email.ic_tool_unfavorite"
+apk = "EmailSmartisan.apk"
+resource = "drawable/ic_tool_unfavorite"
+state = "normal"
+width = 1296

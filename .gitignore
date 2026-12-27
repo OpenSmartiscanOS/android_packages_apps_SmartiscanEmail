@@ -1,0 +1,6 @@
+native/target/
+native/Cargo.lock
+*.apk
+*.smtheme
+*.jks
+*.pem
