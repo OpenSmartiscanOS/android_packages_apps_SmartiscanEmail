@@ -41,6 +41,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" android:mimeType="message/rfc822" />
+                <data android:scheme="content" android:mimeType="application/eml" />
             </intent-filter>
         </activity>
         <activity android:name=".OAuthReturn" android:exported="true" android:noHistory="true">
@@ -51,6 +52,13 @@
                 <data android:scheme="org.smartiscan.email" android:host="oauth" android:path="/callback" />
             </intent-filter>
         </activity>
+        <activity android:name=".MailSettingsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".AddAccountActivity" android:exported="true" android:permission="android.permission.MANAGE_ACCOUNTS" />
         <activity android:name=".SearchResult" android:exported="true" android:permission="org.smartiscan.permission.READ_EMAIL_SEARCH" />
         <provider android:name=".SearchProvider" android:authorities="org.smartiscan.email.search" android:exported="true" android:permission="org.smartiscan.permission.READ_EMAIL_SEARCH" />
         <service android:name=".MailAuthenticator" android:exported="true" android:permission="android.permission.BIND_ACCOUNT_AUTHENTICATOR">

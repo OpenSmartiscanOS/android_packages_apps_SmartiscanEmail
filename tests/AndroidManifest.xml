@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.smartiscan.email.tests">
     <application android:testOnly="true">
+        <provider android:name=".Samples" android:authorities="org.smartiscan.email.tests.samples" android:exported="false" android:grantUriPermissions="true" />
+        <activity android:name=".SampleSender" android:exported="true" android:permission="android.permission.DUMP" />
         <uses-library android:name="org.smartiscan.ui" />
         <uses-library android:name="org.smartiscan.sdk" />
     </application>
