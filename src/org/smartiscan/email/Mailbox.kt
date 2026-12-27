@@ -22,31 +22,54 @@ private fun MailActivity.transfer(ids:List<Long>){
 }
 fun MailActivity.inbox(){
     if(current==0L){welcome();return}
-    val a=current;val box=folder;val q=query
+    val a=current;val box=folder;val q=query;val remote=user.boxes
     val selected=mutableSetOf<Long>()
     page(folders[box]?:box){when {selected.isNotEmpty()->inbox();query.isNotEmpty()->{query="";inbox()};folder!=INBOX->{folder=INBOX;inbox()};else->finish()}}
     val page=root
     fun refresh(){
         bar.setTitle("正在同步…")
-        work(network,{if(root===page){tip("同步失败，请检查网络和账户设置");inbox()}},{store.sync(a,if(box in user.boxes)box else INBOX)}){if(root===page)inbox()}
+        work(network,{if(root===page){tip("同步失败，请检查网络和账户设置");inbox()}},{store.sync(a,if(box in remote)box else INBOX);store.users()}){if(root===page){users=it;inbox()}}
     }
+    val host=FrameLayout(this)
+    val base=root
+    (base.parent as ViewGroup).removeView(base);host.addView(base,-1,-1);setContentView(host)
+    val shade=FrameLayout(this);shade.setBackgroundColor(0x66000000);shade.visibility=View.GONE;host.addView(shade,-1,-1)
+    val side=ScrollView(this);side.isFillViewport=true;side.isClickable=true
+    val menu=vertical();side.addView(menu,-1,-2);shade.addView(side,FrameLayout.LayoutParams(px(750),-1))
+    side.setOnApplyWindowInsetsListener{v,insets->val bars=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(0,bars.top,0,bars.bottom);insets}
+    bind {menu.background=org.smartiscan.ui.PageBackground.create(this);menu.setPadding(0,0,0,0);side.setBackgroundColor(-1)}
+    val previousBack=back
+    fun closeMenu(){side.animate().translationX(-px(750).toFloat()).setDuration(200).withEndAction{shade.visibility=View.GONE}.start()}
+    shade.setOnClickListener{closeMenu()}
     fun drawer(){
-        val titles=users.map { (if(it.id==current)"✓ " else "")+it.note.ifBlank { it.address } }
-        val keys=(folders.keys+user.boxes).distinct()
-        choose("邮箱",titles+keys.map{folders[it]?:it}+listOf("添加账户","设置")){i->
-            query="";when {
-                i<users.size->{current=users[i].id;folder=INBOX;inbox()}
-                i<users.size+keys.size->{folder=keys[i-users.size];inbox();if(folder in user.boxes)refreshBox(a,folder)}
-                i==users.size+keys.size->welcome();else->settings()
-            }
+        if(shade.visibility==View.VISIBLE)return
+        shade.visibility=View.VISIBLE;side.requestApplyInsets();side.translationX=-px(750).toFloat()
+        side.animate().translationX(0f).setDuration(200).start()
+    }
+    fun item(title:String,art:String?,active:Boolean=false,click:()->Unit){
+        val cell=horizontal();cell.setPadding(px(30),0,px(15),0);cell.setBackgroundColor(if(active)0xffe4ecf8.toInt()else -1)
+        if(art!=null)cell.addView(icon(art,title,click),px(90),px(90))
+        val text=label(title,37.5f);text.setSingleLine();text.ellipsize=android.text.TextUtils.TruncateAt.END;cell.addView(text,-1,-1);cell.setOnClickListener{click()}
+        menu.addView(cell,LinearLayout.LayoutParams(-1,px(125)).apply{topMargin=px(1)})
+    }
+    for(u in users)item(u.note.ifBlank{u.address},null,u.id==current){current=u.id;folder=INBOX;query="";inbox()}
+    for(key in (folders.keys+user.boxes).distinct()){
+        val image=when(key){INBOX->"inbox";"queue"->"sending";"attached"->"attachment";"draft","starred","unread","trash","vip","sent"->key;else->null}
+        item(folders[key]?:key,if(image!=null)"ic_option_list_"+image else "ic_folder",folder==key){
+            folder=key;query="";inbox();if(key in user.boxes)refreshBox(a,key)
         }
     }
-    bar.removeAllLeftViews();bar.addLeftView(icon("ic_tool_options","邮箱",::drawer));action("编辑"){run {if(selected.isNotEmpty()){inbox()}else{bar.setTitle("选择邮件");column.tag=true}}}
+    item("添加账户",null){welcome()};item("设置","ic_tool_options"){settings()}
+    var exposed:View?=null
+    fun collapse(){exposed?.animate()?.translationX(0f)?.setDuration(350)?.start();exposed=null}
+    back={when{shade.visibility==View.VISIBLE->closeMenu();exposed!=null->collapse();column.tag==true->inbox();else->previousBack()}}
+    bar.removeAllLeftViews();bar.addLeftView(icon("ic_tool_options","邮箱",::drawer));action("编辑"){if(column.tag==true || selected.isNotEmpty()){inbox()}else{bar.setTitle("选择邮件");column.tag=true;(bar.getRightView(0) as? TextView)?.text="取消"}}
     val bottom=horizontal();bottom.setBackgroundColor(-1);root.addView(bottom,-1,px(120))
     fun tools(){
         bottom.removeAllViews()
         fun tool(key:String,desc:String,go:()->Unit){bottom.addView(icon(key,desc,go),LinearLayout.LayoutParams(0,-1,1f))}
         if(selected.isEmpty()){
+            bar.setTitle(if(column.tag==true)"选择邮件" else folders[box]?:box)
             tool("ic_tool_refresh","刷新",::refresh);tool("ic_folder","文件夹",::drawer)
             tool("ic_tool_creat","写邮件"){compose(Letter())};tool("ic_tool_more","搜索"){ask("搜索邮件",query){query=it;inbox()}}
             tool("ic_tool_options","设置"){settings()}
@@ -58,10 +81,16 @@ fun MailActivity.inbox(){
         }
     };tools()
     var start=0f;var initial=0f;var atTop=false
-    scroll.setOnTouchListener {_,event->when(event.actionMasked){
-        MotionEvent.ACTION_DOWN->{initial=event.rawX;start=event.rawY;atTop=scroll.scrollY==0}
-        MotionEvent.ACTION_UP->{if(atTop&&event.rawY-start>px(180))refresh() else if(initial<px(90)&&event.rawX-initial>px(190))drawer()}
-    };false}
+    var inDrawer=false
+    gesture={event->when(event.actionMasked){
+        MotionEvent.ACTION_DOWN->{initial=event.rawX;start=event.rawY;atTop=scroll.scrollY==0;inDrawer=shade.visibility==View.VISIBLE}
+        MotionEvent.ACTION_UP->{
+            val dx=event.rawX-initial;val dy=event.rawY-start
+            if(inDrawer){if(-dx>px(160)&&-dx>abs(dy))closeMenu()}
+            else if(atTop&&dy>px(180)&&dy>abs(dx))refresh()
+            else if(initial<px(90)&&dx>px(190)&&dx>abs(dy))drawer()
+        }
+    }}
     work(task={store.rows(a,box,q)}){rows->
         if(root!==page)return@work
         if(rows.isEmpty())append(label(if(q.isBlank())"没有邮件" else "没有搜索结果",40f,0xff999999.toInt()).apply{gravity=Gravity.CENTER},250,30,350)
@@ -79,21 +108,33 @@ fun MailActivity.inbox(){
             if(r.flags and 12!=0)subject.addView(icon(if(r.flags and 4!=0)"ic_list_reply" else "ic_list_forward","已处理"){open(r)},px(50),px(50))
             body.addView(subject);body.addView(label(r.snippet,35f,0xff888888.toInt()).apply{setSingleLine()})
             line.addView(icon(if(r.flags and 2!=0)"ic_cell_favorite" else "ic_tool_unfavorite","星标"){work(task={store.flags(r.id,2,r.flags and 2==0)}){inbox()}},px(100),px(90))
-            fun select(){if(!selected.add(r.id))selected.remove(r.id);update();tools()}
+            fun select(){if(r.id in selected)selected.removeAll(thread.map{it.id}.toSet())else selected.addAll(thread.map{it.id});update();tools()}
             line.setOnLongClickListener {select();true}
             line.setOnClickListener {when {selected.isNotEmpty()||column.tag==true->select();thread.size>1->choose("会话",thread.map{it.sender+" "+it.date}){open(thread[it])};else->open(r)}}
             var x=0f;var y=0f
             line.setOnTouchListener {v,e->when(e.actionMasked){
-                MotionEvent.ACTION_DOWN->{x=e.rawX;y=e.rawY}
+                MotionEvent.ACTION_DOWN->{if(exposed!==v)collapse();v.animate().cancel();x=e.rawX-v.translationX;y=e.rawY}
                 MotionEvent.ACTION_MOVE->if(abs(e.rawY-y)<px(55))v.translationX=(e.rawX-x).coerceIn(-px(350).toFloat(),0f)
-                MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_UP->{val swipe=v.translationX < -px(150);v.animate().translationX(0f).setDuration(if(swipe)200 else 350).start()
-                    if(swipe&&e.actionMasked==MotionEvent.ACTION_UP){v.isPressed=false;choose("邮件",listOf(if(unread)"标为已读" else "标为未读","删除")){i->work(task={if(i==0)store.flags(r.id,1,unread)else store.move(r.id,"trash")}){inbox()}};return@setOnTouchListener true}}
+                MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_UP->{
+                    val swipe=e.actionMasked==MotionEvent.ACTION_UP && v.translationX < -px(150)
+                    if(swipe){v.cancelLongPress();v.isPressed=false;exposed=v;v.animate().translationX(-px(350).toFloat()).setDuration(200).start();return@setOnTouchListener true}
+                    if(exposed===v)exposed=null
+                    val moved=abs(e.rawX-x)>px(25);v.animate().translationX(0f).setDuration(350).start()
+                    if(moved){v.cancelLongPress();v.isPressed=false;return@setOnTouchListener true}
+                }
             };false}
-            append(line,218,0,1)
+            val slot=FrameLayout(this);val actions=horizontal();slot.addView(actions,FrameLayout.LayoutParams(px(350),-1,Gravity.END))
+            fun reveal(name:String,color:Int,run:()->Unit){
+                val b=label(name,32f,-1);b.gravity=Gravity.CENTER;b.setBackgroundColor(color);b.setOnClickListener{work(task=run){if(root===page)inbox()}}
+                actions.addView(b,LinearLayout.LayoutParams(0,-1,1f))
+            }
+            reveal(if(unread)"标为已读" else "标为未读",0xff517ad9.toInt()){thread.forEach{store.flags(it.id,1,unread)}}
+            reveal("删除",0xffd65050.toInt()){thread.forEach{store.move(it.id,"trash")}}
+            slot.addView(line,-1,-1);append(slot,218,0,1)
         }
     }
 }
-fun MailActivity.refreshBox(id:Long,box:String=INBOX){work(network,{tip("同步未完成，可下拉重试")},{store.sync(id,box)}){if(current==id&&folder==box&&autosave==null)inbox()}}
+fun MailActivity.refreshBox(id:Long,box:String=INBOX){val page=root;work(network,{tip("同步未完成，可下拉重试")},{store.sync(id,box);store.users()}){if(root===page && current==id&&folder==box&&autosave==null){users=it;inbox()}}}
 fun MailActivity.settings(){
     page("账户设置"){inbox()};val u=user
     fun save(k:String,v:Any){work(task={store.option(u.id,k,v);store.users().also{list->if(k=="interval")SyncJob.schedule(this,list.first{it.id==u.id})}}){users=it;settings()}}

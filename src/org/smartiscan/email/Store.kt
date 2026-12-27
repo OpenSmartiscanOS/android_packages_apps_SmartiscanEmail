@@ -37,7 +37,7 @@ object Vault {
         init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,data,0,12));updateAAD(user.toByteArray());String(doFinal(data,12,data.size-12),Charsets.UTF_8)
     }
 }
-class Store private constructor(val ctx:Context):SQLiteOpenHelper(ctx,"mail.db",null,1){
+class Store private constructor(val ctx:Context):SQLiteOpenHelper(ctx,"mail.db",null,2){
     companion object {
         @Volatile private var instance:Store?=null
         fun get(c:Context):Store=instance ?: synchronized(this){ instance ?: Store(c.applicationContext).also { instance=it } }
@@ -46,10 +46,12 @@ class Store private constructor(val ctx:Context):SQLiteOpenHelper(ctx,"mail.db",
     override fun onCreate(db:SQLiteDatabase){
         db.execSQL("CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT,address TEXT UNIQUE,secret BLOB,config TEXT,anchor BLOB,note TEXT,interval INTEGER DEFAULT 15,signature TEXT DEFAULT '',notify INTEGER DEFAULT 1,badges INTEGER DEFAULT 1,boxes TEXT DEFAULT '')")
         db.execSQL("CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER REFERENCES users ON DELETE CASCADE,source TEXT,uid TEXT,folder TEXT,sender TEXT,title TEXT,snippet TEXT,date TEXT,flags INTEGER,attached INTEGER,mid TEXT,parent TEXT,path TEXT,bcc TEXT,UNIQUE(account,source,uid))")
+        addSync(db)
         db.execSQL("CREATE INDEX by_folder ON messages(account,folder,id)")
         db.execSQL("CREATE TABLE lists(account INTEGER REFERENCES users ON DELETE CASCADE,kind TEXT,value TEXT,PRIMARY KEY(account,kind,value))")
     }
-    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int)=error("Unsupported database version")
+    private fun addSync(db:SQLiteDatabase){db.execSQL("ALTER TABLE messages ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")}
+    override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int){if(oldVersion<2)addSync(db)}
     val db get()=writableDatabase
     private fun changed(){ctx.contentResolver.notifyChange(searchUri,null)}
     fun users()=db.rawQuery("SELECT id,address,note,interval,signature,notify,badges,boxes FROM users ORDER BY id",null).use { c->buildList {
@@ -58,7 +60,7 @@ class Store private constructor(val ctx:Context):SQLiteOpenHelper(ctx,"mail.db",
     fun register(p:Profile):Long {
         val json=JSONObject().put("incoming",p.incoming.host).put("inPort",p.incoming.port).put("startIn",p.incoming.upgrade)
             .put("outgoing",p.outgoing.host).put("outPort",p.outgoing.port).put("startOut",p.outgoing.upgrade)
-            .put("pop",p.pop).put("oauth",p.oauth).put("name",p.name)
+            .put("pop",p.pop).put("oauth",p.oauth).put("name",p.name).put("login",p.login).put("prefix",p.prefix)
         val am=AccountManager.get(ctx);val a=Account(p.address,TYPE)
         require(am.addAccountExplicitly(a,null,null))
         try {
@@ -69,7 +71,7 @@ class Store private constructor(val ctx:Context):SQLiteOpenHelper(ctx,"mail.db",
     fun profile(id:Long):Profile=db.rawQuery("SELECT address,secret,config,anchor,note FROM users WHERE id=?",arrayOf(id.toString())).use { c->
         check(c.moveToFirst());val user=c.getString(0);val j=JSONObject(c.getString(2))
         Profile(user,Vault.open(user,c.getBlob(1)),Endpoint(j.getString("incoming"),j.getInt("inPort"),j.getBoolean("startIn")),
-            Endpoint(j.getString("outgoing"),j.getInt("outPort"),j.getBoolean("startOut")),j.getBoolean("pop"),j.getBoolean("oauth"),if(c.isNull(3))null else c.getBlob(3),j.getString("name"),c.getString(4))
+            Endpoint(j.getString("outgoing"),j.getInt("outPort"),j.getBoolean("startOut")),j.getBoolean("pop"),j.getBoolean("oauth"),if(c.isNull(3))null else c.getBlob(3),j.getString("name"),c.getString(4),j.optString("login",user),j.optString("prefix",""))
     }
     fun option(id:Long,key:String,v:Any){require(key in setOf("notify","badges","interval","signature","boxes","note","secret"));db.execSQL("UPDATE users SET "+key+"=? WHERE id=?",arrayOf(v,id))}
     fun values(id:Long,kind:String)=db.rawQuery("SELECT value FROM lists WHERE account=? AND kind=? ORDER BY rowid LIMIT 500",arrayOf(id.toString(),kind)).use { c->buildList {while(c.moveToNext())add(c.getString(0))} }
@@ -108,19 +110,36 @@ class Store private constructor(val ctx:Context):SQLiteOpenHelper(ctx,"mail.db",
         }catch(e:Exception){f.delete();throw e}
         old?.delete();changed();return id
     }
-    fun move(id:Long,folder:String){db.execSQL("UPDATE messages SET folder=? WHERE id=?",arrayOf(folder,id));changed()}
-    fun flags(id:Long,mask:Int,set:Boolean){db.execSQL(if(set)"UPDATE messages SET flags=flags|? WHERE id=?" else "UPDATE messages SET flags=flags&~? WHERE id=?",arrayOf(mask,id));changed()}
+    fun move(id:Long,folder:String){db.execSQL("UPDATE messages SET folder=?,revision=revision+1 WHERE id=?",arrayOf(folder,id));changed()}
+    fun flags(id:Long,mask:Int,set:Boolean){db.execSQL(if(set)"UPDATE messages SET flags=flags|?,revision=revision+1 WHERE id=?" else "UPDATE messages SET flags=flags&~?,revision=revision+1 WHERE id=?",arrayOf(mask,id));changed()}
     @Synchronized fun sync(id:Long,folder:String=INBOX){
         val u=users().first { it.id==id };val p=OAuth.active(this,id,profile(id))
         for(row in rows(id,"queue").asReversed()){
             val (data,bcc)=raw(row.id);val m=Wire.parse(data)
             Transport.send(p,Letter(to=m.to,cc=m.cc,bcc=bcc),data);move(row.id,"sent")
         }
+        val versions=mutableMapOf<Long,Long>()
+        val changes=db.rawQuery("SELECT id,uid,flags,folder,revision FROM messages WHERE account=? AND source=? AND folder!='blocked' AND revision>0 LIMIT 200",arrayOf(id.toString(),folder)).use { c->buildList {
+            while(c.moveToNext()){
+                add(Change(c.getLong(0),c.getString(1),c.getInt(2),c.getString(3)))
+                versions[c.getLong(0)]=c.getLong(4)
+            }
+        }}
         var unread=0
-        Transport.pull(p,folder,{known(id,folder,it)},{uid,data,flags->
-            val m=Wire.parse(data);save(id,folder,m,data,uid,flags)
+        val local=mutableMapOf<String,Int>()
+        db.rawQuery("SELECT uid,flags FROM messages WHERE account=? AND source=? ORDER BY id DESC LIMIT 50000",arrayOf(id.toString(),folder)).use { c->while(c.moveToNext())local[c.getString(0)]=c.getInt(1) }
+
+        Transport.pull(p,folder,{it in local || (local.size>=50000 && known(id,folder,it))},{uid,data,flags->
+            val m=try{Wire.parse(data)}catch(_:IllegalArgumentException){return@pull}
+            save(id,folder,m,data,uid,flags)
             if(flags and 1==0 && m.from.substringAfterLast('<').substringBefore('>').lowercase() !in values(id,"blocked"))unread++
-        },{option(id,"boxes",it.joinToString("\n"))})
-        if(unread>0 && u.notify) Alerts.received(ctx,u,rows(id,"unread").size)
+        },{option(id,"boxes",it.joinToString("\n"))},changes,{uid,flags->
+            if(local[uid]?.and(3)!=flags)db.execSQL("UPDATE messages SET flags=(flags&~3)|? WHERE account=? AND source=? AND uid=? AND revision=0",arrayOf(flags,id,folder,uid))
+        }){msg,destination,newUid->
+            if(destination!=null && newUid!=null)db.execSQL("UPDATE messages SET source=?,uid=? WHERE id=?",arrayOf(destination,newUid,msg))
+
+            db.execSQL("UPDATE messages SET revision=0 WHERE id=? AND revision=?",arrayOf(msg,versions[msg]))
+        }
+        changed();if(unread>0 && u.notify) Alerts.received(ctx,u,rows(id,"unread").size)
     }
 }

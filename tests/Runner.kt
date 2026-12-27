@@ -16,7 +16,7 @@ class Runner:Instrumentation(){
             val store=Store.get(targetContext);val addr="p412@example.invalid"
             val existing=store.users().find{it.address==addr}
             if(args.getString("mode")=="cleanup"){
-                if(existing!=null && existing.note=="P412 fixture")store.remove(existing)
+                store.users().filter {it.note=="P412 fixture" && it.address in listOf(addr,"p412-b@example.invalid")}.forEach{store.remove(it)}
             }else {
                 require(existing==null);stage="MIME"
                 val m=Letter(addr,addr,subject="中英文 test",plain="正文",files=listOf(Attachment("文档.txt","text/plain",byteArrayOf(1,2,3))),bcc="private@example.invalid")
@@ -30,6 +30,17 @@ class Runner:Instrumentation(){
                 stage="draft";val d=store.save(id,"draft",m,raw);store.save(id,"queue",m,raw,replace=d);store.sync(id);check(store.rows(id,"sent").size==1)
                 stage="star";store.flags(rows[0].id,2,true);check(store.rows(id,"starred").size==1);store.flags(rows[0].id,2,false)
                 stage="trash";store.move(rows[0].id,"trash");check(store.rows(id,"trash").size==1);store.move(rows[0].id,INBOX)
+                stage="IMAP move";store.move(rows[0].id,"Work");store.sync(id);store.sync(id,"Work");check(store.rows(id,"Work").single().id==rows[0].id)
+                store.move(rows[0].id,INBOX);store.sync(id,"Work");store.sync(id);check(store.rows(id,INBOX).size==2)
+                stage="reply";val original=rows.last()
+                for(forward in listOf(false,true)){
+                    val outgoing=Letter(addr,original.sender,subject=if(forward)"转发" else "回复",plain="测试回信",files=if(forward)mail.files else emptyList(),parent=mail.mid)
+                    store.save(id,"queue",outgoing,Wire.compose(outgoing));store.sync(id)
+                }
+                check(store.rows(id,"sent").size==3)
+                stage="second account";val second="p412-b@example.invalid"
+                val other=store.register(Profile(second,password,profile().incoming,profile().outgoing,anchor=trust,note="P412 fixture"))
+                try{store.sync(other);check(store.rows(other,INBOX).size==2);check(store.rows(other,"sent").isEmpty())}finally{store.remove(store.users().first {it.id==other})}
                 stage="blocked";store.listChange(id,"blocked",rows[0].sender,true);check(store.rows(id,"blocked").isNotEmpty());store.listChange(id,"blocked",rows[0].sender,false)
             };output.putString("result","PASS");finish(-1,output)
         }catch(e:Throwable){output.putString("result","FAIL "+stage+" "+e.javaClass.simpleName+" "+e.stackTrace.take(3).joinToString());finish(0,output)}

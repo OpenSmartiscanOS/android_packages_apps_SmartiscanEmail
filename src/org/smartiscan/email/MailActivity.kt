@@ -21,7 +21,7 @@ class SearchResult:MailActivity()
 open class MailActivity:Activity(){
     val store by lazy {Store.get(this)}
     val theme by lazy {ThemeManager.from(this)}
-    private val listener=ThemeManager.ThemeListener { refreshTheme() }
+    private val listener=ThemeManager.ThemeListener { window.decorView.post{if(!isDestroyed)refreshTheme()} }
     private val bindings=mutableListOf<()->Unit>()
     var users=listOf<User>();var current=0L
     val user get()=users.first{it.id==current}
@@ -29,6 +29,14 @@ open class MailActivity:Activity(){
     var back:()->Unit={finish()};var leave:(()->Unit)?=null
     var autosave:(()->Unit)?=null;var pick:((List<Uri>)->Unit)?=null
     private var response:AccountAuthenticatorResponse?=null
+    var gesture:((MotionEvent)->Unit)?=null
+    override fun dispatchTouchEvent(ev:MotionEvent):Boolean {
+        val watch=gesture
+        val handled=super.dispatchTouchEvent(ev)
+        if(watch===gesture)watch?.invoke(ev)
+        return handled
+    }
+    var verifying=false
     var folder=INBOX;var query="";var pending:Letter?=null
     fun px(n:Int)=Design.px(this,n.toFloat())
     fun <T> work(executor:Executor=worker,fail:()->Unit={tip("操作未完成，请检查设置后重试")},task:()->T,done:(T)->Unit={}){
@@ -42,12 +50,18 @@ open class MailActivity:Activity(){
     }
     fun bind(f:()->Unit){bindings+=f;f()}
     fun refreshTheme(){bindings.toList().forEach{it()}}
+    fun embedded(text:TextField,left:Int=0,top:Int=0,white:Boolean=false){
+        bind {text.post {
+            if(white)text.setBackgroundColor(-1)else text.background=null
+            text.setPadding(px(left),px(top),px(left),px(top))
+        }}
+    }
     override fun onCreate(b:Bundle?){
         super.onCreate(b)
         onBackInvokedDispatcher.registerOnBackInvokedCallback(0){back()}
         runCatching { route() }.onFailure { tip("无法打开邮件");finish() }
     }
-    override fun onStart(){super.onStart();theme.addListener(mainExecutor,listener)}
+    override fun onStart(){super.onStart();theme.addListener(mainExecutor,listener);refreshTheme()}
     override fun onStop(){autosave?.invoke();theme.removeListener(listener);super.onStop()}
     override fun onDestroy(){leave?.invoke();if(isFinishing)response?.onError(AccountManager.ERROR_CODE_CANCELED,"取消");super.onDestroy()}
     fun route(){
@@ -56,7 +70,7 @@ open class MailActivity:Activity(){
         if(add)response=intent.getParcelableExtra(AccountManager.KEY_ACCOUNT_AUTHENTICATOR_RESPONSE,AccountAuthenticatorResponse::class.java)
         query=intent.getStringExtra("query").orEmpty().take(200)
         val write=intent.action in listOf(Intent.ACTION_SEND,Intent.ACTION_SENDTO,Intent.ACTION_SEND_MULTIPLE,"android.nfc.action.NDEF_DISCOVERED","org.smartiscan.action.CALENDAR_TO_EMAIL") || intent.data?.scheme=="mailto"
-        work(task={if(write)pending=external();store.users()}) { all->
+        work(fail={tip("无法打开邮件或附件");finish()},task={if(write)pending=external();store.users()}) { all->
             users=all;current=all.find{it.id==intent.getLongExtra("account",-1)}?.id ?: all.firstOrNull()?.id ?: 0
             if(add||all.isEmpty())welcome() else if(this is SearchResult)openResult(intent.getLongExtra("message",0)) else if(write)compose(pending.also{pending=null}?:Letter()) else inbox()
         }
@@ -67,11 +81,11 @@ open class MailActivity:Activity(){
         val m=pending;pending=null;if(m!=null)compose(m)else {inbox();refreshBox(id)}
     }}
     fun page(title:String,up:(()->Unit)?=null){
-        leave?.invoke();leave=null;autosave=null;bindings.clear();back=up?:{finish()}
-        root=vertical();root.setOnApplyWindowInsetsListener { v,i->val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime());v.setPadding(b.left,b.top,b.right,b.bottom);i }
-        root.setBackgroundColor(-1);bar=TitleBar(this);bar.setTitle(title);bar.setShadowVisible(false)
+        gesture=null;leave?.invoke();leave=null;autosave=null;bindings.clear();back=up?:{finish()}
+        root=vertical();root.clipChildren=true;root.clipToPadding=true;root.setOnApplyWindowInsetsListener { v,i->val b=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime());v.setPadding(b.left,b.top,b.right,b.bottom);i }
+        root.setBackgroundColor(-1);bar=TitleBar(this);bar.setTitle(title);bar.setShadowVisible(true);bar.translationZ=Design.pxF(this,1f)
         if(up!=null)bar.addLeftIcon("widget.titlebar.back").apply {contentDescription="返回";setOnClickListener {back()} }
-        root.addView(bar,-1,px(120));column=vertical();scroll=ScrollView(this);scroll.isFillViewport=true
+        root.addView(bar,-1,px(120));column=vertical();scroll=ScrollView(this);scroll.clipChildren=true;scroll.clipToPadding=true;scroll.isFillViewport=true
         scroll.addView(column,-1,-2);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         bind {scroll.background=PageBackground.create(this);scroll.setPadding(0,0,0,0)};setContentView(root)
     }

@@ -43,7 +43,7 @@ fun MailActivity.compose(m:Letter,draft:Long=0,bccValue:String=m.bcc,origin:Row?
     fun address(label:String,initial:String):LinearLayout{
         val group=horizontal();group.setBackgroundColor(-1);group.setPadding(px(30),0,px(30),0)
         group.addView(label(label,37.5f,0xff888888.toInt()),px(170),-1)
-        val text=TextField(this);text.background=null;text.setPadding(0,0,0,0);text.setSingleLine();text.inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        val text=TextField(this);embedded(text);text.setSingleLine();text.inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         text.filters=arrayOf(InputFilter.LengthFilter(4096));text.setText(initial);fields+=text;group.addView(text,LinearLayout.LayoutParams(0,-1,1f))
         val plus=label("＋",55f);group.addView(plus,px(80),-1);append(group,125,0,1)
         val suggestions=vertical();append(suggestions,-2,0)
@@ -57,7 +57,7 @@ fun MailActivity.compose(m:Letter,draft:Long=0,bccValue:String=m.bcc,origin:Row?
                         if(key.isEmpty()||addr.contains(key,true)||ContactMatcher.match(key,n,emptyList())!=null)results+=n to addr
                     }
                 };results
-            }){list->if(before==text.text.toString()){
+            }){list->if(root===screen && before==text.text.toString()){
                 suggestions.removeAllViews();for((n,addr) in list){val v=label("  "+n+"  "+addr,32f);suggestions.addView(v,-1,px(95));v.setOnClickListener {
                     text.setText(before.substringBeforeLast(',',"").let {if(it.isEmpty())"" else it+", "}+addr+", ");text.setSelection(text.length());suggestions.removeAllViews()
                 }}
@@ -69,10 +69,10 @@ fun MailActivity.compose(m:Letter,draft:Long=0,bccValue:String=m.bcc,origin:Row?
     val from=label("   抄送/密送，发件人："+account.address,35f,0xff777777.toInt());from.setBackgroundColor(-1);append(from,120,0,1)
     from.setOnClickListener{cc.visibility=if(cc.visibility==View.GONE)View.VISIBLE else View.GONE;bcc.visibility=cc.visibility}
     val subject=TextField(this);subject.setSingleLine();subject.hint="主题";subject.filters=arrayOf(InputFilter.LengthFilter(200));subject.setText(m.subject);subject.changed{dirty=true}
-    subject.setBackgroundColor(-1);subject.setPadding(px(30),0,px(30),0);append(subject,125,0,1)
+    embedded(subject,30,white=true);append(subject,125,0,1)
     val tiles=vertical();append(tiles,-2,0)
     fun render(){tiles.removeAllViews();files.forEach {file->val t=label("  "+file.name+"  ×");t.setOnClickListener {files.remove(file);dirty=true;render()};tiles.addView(t,-1,px(96))}};render()
-    val body=TextField(this);body.setBackgroundColor(-1);body.setPadding(px(30),px(25),px(30),px(25));body.gravity=Gravity.TOP;body.setSingleLine(false);body.minHeight=px(850);body.filters=arrayOf(InputFilter.LengthFilter(MAX_TEXT))
+    val body=TextField(this);embedded(body,30,25,true);body.gravity=Gravity.TOP;body.setSingleLine(false);body.minHeight=px(850);body.filters=arrayOf(InputFilter.LengthFilter(MAX_TEXT))
     body.setText(m.plain+if(draft==0L&&account.signature.isNotEmpty())"\n\n"+account.signature else "");body.changed{dirty=true};append(body,-2,0,1)
     val tools=horizontal();tools.setBackgroundColor(-1);root.addView(tools,-1,px(120));tools.addView(icon("ic_add_attachment","添加附件"){
         pickFiles(multiple=true){uris->work(task={require(files.size+uris.size<=32);attachments(uris,MAX_FILES-files.sumOf{it.bytes.size})}){files+=it;dirty=true;render()}}
@@ -94,6 +94,9 @@ fun MailActivity.compose(m:Letter,draft:Long=0,bccValue:String=m.bcc,origin:Row?
         }
     }
     send.setOnClickListener{persist(true,true)};save.setOnClickListener{persist(false,true)};autosave={persist(false,false)}
-    if(draft==0L && (m.files.isNotEmpty()||m.plain.isNotBlank()||m.to.isNotBlank()))dirty=true
-    if(m.to.isBlank())fields.first().requestFocus()else body.requestFocus()
+    if(draft==0L && (m.files.isNotEmpty()||m.plain.isNotBlank()||m.to.isNotBlank()||m.subject.isNotBlank()))dirty=true
+    val pendingSave=Runnable { if(root===screen)autosave?.invoke() }
+    (fields+subject+body).forEach { input -> input.changed { body.removeCallbacks(pendingSave);body.postDelayed(pendingSave,2500) } }
+    leave={body.removeCallbacks(pendingSave)}
+    fields.first().requestFocus();fields.first().setSelection(fields.first().length())
 }

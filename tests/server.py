@@ -21,7 +21,9 @@ def sample(i):
         m.add_alternative('<b>中文 HTML body</b><script>document.write(123)</script><img src="https://example.invalid/tracking">',subtype='html')
         m.add_attachment(b'attachment text',maintype='text',subtype='plain',filename='hello.txt')
     return m.as_bytes()
-messages=[sample(i) for i in range(2)]
+messages=[sample(i) for i in range(2)]+[b'bad MIME']
+flags={}
+locations={1:'INBOX',2:'INBOX',3:'INBOX'}
 (root/'sample.eml').write_bytes(messages[0])
 
 class Session(socketserver.BaseRequestHandler):
@@ -67,9 +69,17 @@ class Session(socketserver.BaseRequestHandler):
                 while line:=read():
                     tag,cmd=line.decode().strip().split(' ',1)
                     if cmd.startswith('LIST '):send('* LIST () "/" "INBOX"');send('* LIST () "/" "Work"')
-                    if cmd.startswith('SELECT '):send('* OK [UIDVALIDITY 42] stable')
-                    if cmd=='UID SEARCH ALL':send('* SEARCH 1 2')
-                    if cmd.startswith('UID FETCH '):
+                    if cmd.startswith('SELECT '):
+                        box=cmd.split(' ',1)[1].strip('"');send('* OK [UIDVALIDITY 42] stable')
+                    if cmd.startswith('UID STORE '):
+                        n=int(cmd.split()[2]);flag=cmd.split('(')[1].rstrip(')');state=flags.setdefault(n,set())
+                        (state.add if '+' in cmd else state.discard)(flag)
+                    if cmd.startswith('UID MOVE '):
+                        n=int(cmd.split()[2]);locations[n]=cmd.split(' ',3)[3].strip('"');send('* OK [COPYUID 42 %d %d] done'%(n,n))
+                    if cmd=='UID FETCH 1:* (UID FLAGS RFC822.SIZE)':
+                        for n,dest in locations.items():
+                            if dest==box:send('* %d FETCH (UID %d FLAGS (%s) RFC822.SIZE %d)'%(n,n,' '.join(flags.get(n,[])),len(messages[n-1])))
+                    elif cmd.startswith('UID FETCH '):
                         n=int(cmd.split()[2]);msg=messages[n-1];send('* %d FETCH (UID %d FLAGS () BODY[] {%d}'%(n,n,len(msg)));s.sendall(msg);send(')')
                     send(tag+' OK done')
                     if cmd=='LOGOUT':break

@@ -9,7 +9,7 @@ import java.util.Base64
 
 class Endpoint(val host:String,val port:Int,val upgrade:Boolean=false)
 class Profile(val address:String,val secret:String,val incoming:Endpoint,val outgoing:Endpoint,
-    val pop:Boolean=false,val oauth:Boolean=false,val anchor:ByteArray?=null,val name:String="",val note:String="")
+    val pop:Boolean=false,val oauth:Boolean=false,val anchor:ByteArray?=null,val name:String="",val note:String="",val login:String=address,val prefix:String="")
 fun preset(address:String):Pair<Endpoint,Endpoint>? {
     val domain=address.substringAfterLast('@').lowercase()
     val (i,o)=when(domain){
@@ -24,6 +24,7 @@ fun preset(address:String):Pair<Endpoint,Endpoint>? {
 }
 private fun b64(s:String)=Base64.getEncoder().encodeToString(s.toByteArray())
 private fun quote(s:String)="\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\""
+class Change(val id:Long,val uid:String,val flags:Int,val destination:String)
 private class Channel(val e:Endpoint, val p:Profile):Closeable {
     private var sock=Socket()
     private lateinit var input:BufferedInputStream
@@ -49,11 +50,12 @@ private class Channel(val e:Endpoint, val p:Profile):Closeable {
         if(e.upgrade)streams() else tls()
     }
     private fun send(s:String){require('\n' !in s && '\r' !in s && s.length<=32768);output.write((s+"\r\n").toByteArray());output.flush()}
-    private fun line():String {
+    private fun lineBytes():ByteArray {
         val bytes=ByteArrayOutputStream()
-        while(bytes.size()<65536 && budget-- > 0){val b=input.read();if(b<0)throw EOFException();if(b==10)return bytes.toString("UTF-8").removeSuffix("\r");bytes.write(b)}
+        while(bytes.size()<65536 && budget-- > 0){val b=input.read();if(b<0)throw EOFException();if(b==10)return bytes.toByteArray().let{if(it.lastOrNull()==13.toByte())it.copyOf(it.size-1)else it};bytes.write(b)}
         throw IOException()
     }
+    private fun line()=lineBytes().toString(Charsets.UTF_8)
     private fun auth()=b64("user="+p.address+"\u0001auth=Bearer "+p.secret+"\u0001\u0001")
     fun smtp(m:Letter?,raw:ByteArray?){
         fun expect(code:Int):String {
@@ -64,8 +66,8 @@ private class Channel(val e:Endpoint, val p:Profile):Closeable {
         if(e.upgrade){send("STARTTLS");expect(220);tls();send("EHLO [127.0.0.1]");caps=expect(250)}
         when {
             p.oauth -> send("AUTH XOAUTH2 "+auth())
-            caps.contains("PLAIN",true) -> send("AUTH PLAIN "+b64("\u0000"+p.address+"\u0000"+p.secret))
-            else -> {send("AUTH LOGIN");expect(334);send(b64(p.address));expect(334);send(b64(p.secret))}
+            caps.contains("PLAIN",true) -> send("AUTH PLAIN "+b64("\u0000"+p.login+"\u0000"+p.secret))
+            else -> {send("AUTH LOGIN");expect(334);send(b64(p.login));expect(334);send(b64(p.secret))}
         }
         expect(235)
         if(m!=null && raw!=null){
@@ -81,31 +83,66 @@ private class Channel(val e:Endpoint, val p:Profile):Closeable {
     private fun pop(cmd:String){send(cmd);check(line().startsWith("+OK"))}
     fun pop(known:(String)->Boolean,accept:(String,ByteArray,Int)->Unit){
         check(line().startsWith("+OK"));if(e.upgrade){pop("STLS");tls()}
-        if(p.oauth)pop("AUTH XOAUTH2 "+auth())else {pop("USER "+p.address);pop("PASS "+p.secret)}
+        if(p.oauth)pop("AUTH XOAUTH2 "+auth())else {pop("USER "+p.login);pop("PASS "+p.secret)}
         pop("UIDL");val ids=ArrayList<Pair<Int,String>>()
         while(true){val s=line();if(s==".")break;require(ids.size<50000 && s.length<=160);ids+=s.substringBefore(' ').toInt() to s.substringAfter(' ')}
-        for((num,id) in ids.asReversed().filterNot { known(it.second) }.take(20).reversed()){
+        for((num,id) in ids.asReversed().asSequence().filterNot { known(it.second) }.take(20).toList().reversed()){
             pop("RETR "+num);val bytes=ByteArrayOutputStream()
-            while(true){val s=line();if(s==".")break;bytes.write(s.removePrefix(".").toByteArray());bytes.write(13);bytes.write(10);require(bytes.size()<=MAX_RAW)}
+            while(true){val s=lineBytes();if(s.size==1 && s[0]==46.toByte())break;val offset=if(s.firstOrNull()==46.toByte())1 else 0;bytes.write(s,offset,s.size-offset);bytes.write(13);bytes.write(10);require(bytes.size()<=MAX_RAW)}
             accept(id,bytes.toByteArray(),0)
         };pop("QUIT")
     }
-    private fun command(cmd:String,onLine:(String)->Unit={}){
+    private fun command(cmd:String,onLine:(String)->Unit={}):String{
         val tag="A"+(++seq);send(tag+" "+cmd)
-        repeat(50000){val r=line();if(r.startsWith(tag+" ")){check(r.startsWith(tag+" OK",true));return};onLine(r)};throw IOException()
+        repeat(50000){val r=line();if(r.startsWith(tag+" ")){check(r.startsWith(tag+" OK",true));return r};onLine(r)};throw IOException()
     }
-    fun imap(folder:String,known:(String)->Boolean,accept:(String,ByteArray,Int)->Unit,boxes:(List<String>)->Unit){
+    fun imap(folder:String,known:(String)->Boolean,accept:(String,ByteArray,Int)->Unit,boxes:(List<String>)->Unit,changes:List<Change>,remoteFlags:(String,Int)->Unit,committed:(Long,String?,String?)->Unit){
         check(line().startsWith("* OK",true));if(e.upgrade){command("STARTTLS");tls()}
-        command(if(p.oauth)"AUTHENTICATE XOAUTH2 "+auth() else "LOGIN "+quote(p.address)+" "+quote(p.secret))
+        command(if(p.oauth)"AUTHENTICATE XOAUTH2 "+auth() else "LOGIN "+quote(p.login)+" "+quote(p.secret))
         val list=mutableListOf<String>()
-        command("LIST \"\" \"*\""){r->if(r.startsWith("* LIST ",true)&&list.size<128&&!r.contains("\\Noselect",true)){
+        command("LIST "+quote(p.prefix)+" \"*\""){r->if(r.startsWith("* LIST ",true)&&list.size<128&&!r.contains("\\Noselect",true)){
             val box=r.substringAfter(") ").substringAfter(' ').removeSurrounding("\"");if(box.length in 1..255)list+=box
         }};boxes(list)
         var validity="0"
         command("SELECT "+quote(folder)){r->if(r.contains("[UIDVALIDITY "))validity=r.substringAfter("[UIDVALIDITY ").substringBefore(']').toLong().toString()}
-        val ids=mutableListOf<Long>()
-        command("UID SEARCH ALL"){r->if(r.startsWith("* SEARCH "))ids+=r.drop(9).split(' ').mapNotNull { it.toLongOrNull() }}
-        for(uid in ids.asReversed().filterNot { known(validity+":"+it) }.take(20).reversed()){
+        require(validity.toLong()>0)
+        for(change in changes){
+            if(change.uid.substringBefore(':')!=validity)continue
+            val uid=change.uid.substringAfter(':').toLong()
+            val prefix="UID STORE "+uid+" "
+            for((mask,flag) in listOf(1 to "Seen",2 to "Flagged")){
+                command(prefix+(if(change.flags and mask!=0)"+" else "-")+"FLAGS.SILENT (\\"+flag+")")
+            }
+            if(change.destination!=folder){
+                val target=if(change.destination=="trash")list.firstOrNull { it.equals("Trash",true)||it.equals("Deleted Items",true)||it.endsWith("/Trash",true) } else change.destination
+                if(target==null || target !in list && target!=INBOX)continue
+                var copy:String?=null
+                fun identify(response:String){
+                    val tokens=response.substringAfter("[COPYUID ","").substringBefore(']').split(' ')
+                    if(tokens.size==3 && tokens[1]==uid.toString())copy=tokens[0].toLong().toString()+":"+tokens[2].toLong()
+                }
+                identify(command("UID MOVE "+uid+" "+quote(target),::identify))
+                committed(change.id,target,copy);continue
+            }
+            committed(change.id,null,null)
+        }
+        // One bounded line per message avoids a single oversized SEARCH response.
+        val recent=ArrayDeque<Long>()
+        val uidField=Regex("(?i)\\bUID +([0-9]+)")
+        val sizeField=Regex("(?i)RFC822\\.SIZE +([0-9]+)")
+        command("UID FETCH 1:* (UID FLAGS RFC822.SIZE)"){r->
+            val uid=uidField.find(r)?.groupValues?.get(1)?.toLongOrNull()?:return@command
+            val size=sizeField.find(r)?.groupValues?.get(1)?.toLongOrNull()?:return@command
+            val key=validity+":"+uid
+            if(known(key)){
+                val flags=(if(r.contains("\\Seen",true))1 else 0) or (if(r.contains("\\Flagged",true))2 else 0)
+                remoteFlags(key,flags)
+            } else if(size in 1..MAX_RAW.toLong()){
+                if(recent.size==20)recent.removeFirst()
+                recent.addLast(uid)
+            }
+        }
+        for(uid in recent){
             var data:ByteArray?=null;var flags=0
             command("UID FETCH "+uid+" (UID FLAGS BODY.PEEK[])"){r->
                 if(r.contains("\\Seen",true))flags=flags or 1
@@ -118,7 +155,7 @@ private class Channel(val e:Endpoint, val p:Profile):Closeable {
 }
 object Transport {
     fun send(profile:Profile,m:Letter?=null,raw:ByteArray?=null)=Channel(profile.outgoing,profile).use { it.connect();it.smtp(m,raw) }
-    fun pull(profile:Profile,folder:String,known:(String)->Boolean,accept:(String,ByteArray,Int)->Unit,boxes:(List<String>)->Unit)=Channel(profile.incoming,profile).use {
-        it.connect();if(profile.pop)it.pop(known,accept) else it.imap(folder,known,accept,boxes)
+    fun pull(profile:Profile,folder:String,known:(String)->Boolean,accept:(String,ByteArray,Int)->Unit,boxes:(List<String>)->Unit,changes:List<Change> = emptyList(),remoteFlags:(String,Int)->Unit={_,_->},committed:(Long,String?,String?)->Unit = {_,_,_->})=Channel(profile.incoming,profile).use {
+        it.connect();if(profile.pop)it.pop(known,accept) else it.imap(folder,known,accept,boxes,changes,remoteFlags,committed)
     }
 }

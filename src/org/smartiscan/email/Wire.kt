@@ -15,7 +15,7 @@ class Letter(val from: String = "", val to: String = "", val cc: String = "", va
 fun InputStream.limited(max: Int): ByteArray = use { readNBytes(max+1).also { require(it.size <= max) } }
 fun single(s: String) = s.filter { it >= ' ' && it != '\u007f' }.take(4096)
 fun addresses(s: String) = s.split(',', ';', '，', '；').filter { it.isNotBlank() }.map {
-    it.substringAfterLast('<').substringBefore('>').trim().also { address ->
+    require(it.none { ch -> ch < ' ' });it.substringAfterLast('<').substringBefore('>').trim().also { address ->
         require(address.length in 3..254 && address.matches(Regex("[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9.-]+")))
     }
 }.also { require(it.size <= 100) }
