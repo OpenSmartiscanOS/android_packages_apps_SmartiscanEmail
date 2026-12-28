@@ -36,7 +36,7 @@ class SearchProvider : ContentProvider() {
         return Store.get(c)
             .db
             .rawQuery(
-                "SELECT id AS _id,substr(title,1,160) AS subject,sender FROM messages WHERE folder NOT IN ('trash','blocked','draft','queue') ORDER BY id DESC LIMIT 2048",
+                "SELECT id AS _id,substr(title,1,160) AS subject,sender FROM messages WHERE folder NOT IN ('trash','blocked','draft','queue','scheduled') ORDER BY id DESC LIMIT 2048",
                 null,
             )
             .also { it.setNotificationUri(c.contentResolver, uri) }
@@ -161,6 +161,30 @@ object Alerts {
 
 class SyncJob : JobService() {
     companion object {
+        private fun delayed(c: Context) =
+            requireNotNull(c.getSystemService(JobScheduler::class.java))
+                .forNamespace("org.smartiscan.email.delayed")
+
+        fun cancelDelayed(c: Context, id: Long) = delayed(c).cancel(id.toInt())
+
+        @Synchronized
+        fun scheduleDelayed(c: Context, store: Store, id: Long) {
+            val due = store.nextDelayed(id) ?: return cancelDelayed(c, id)
+            val args =
+                PersistableBundle().apply {
+                    putLong("account", id)
+                    putBoolean("delayed", true)
+                }
+            val job =
+                JobInfo.Builder(id.toInt(), ComponentName(c, SyncJob::class.java))
+                    .setPersisted(true)
+                    .setMinimumLatency((due - System.currentTimeMillis()).coerceAtLeast(0L))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setExtras(args)
+                    .build()
+            check(delayed(c).schedule(job) == JobScheduler.RESULT_SUCCESS)
+        }
+
         fun schedule(c: Context, u: User, soon: Boolean = false) {
             val scheduler = c.getSystemService(JobScheduler::class.java) ?: return
             val key = 410000 + u.id.toInt()
@@ -185,11 +209,15 @@ class SyncJob : JobService() {
         network.execute {
             val id = p.extras.getLong("account")
             val s = Store.get(this)
-            val ok = runCatching { s.sync(id) }.isSuccess
+            val delayed = p.extras.getBoolean("delayed")
+            val ok = runCatching { if (delayed) s.deliverDelayed(id) else s.sync(id) }.isSuccess
             val u = s.users().find { it.id == id }
             mainExecutor.execute {
                 jobFinished(p, !ok && u != null)
-                if (ok && u != null) schedule(this, u)
+                if (ok && u != null) {
+                    if (delayed) worker.execute { runCatching { scheduleDelayed(this, s, id) } }
+                    else schedule(this, u)
+                }
             }
         }
         return true

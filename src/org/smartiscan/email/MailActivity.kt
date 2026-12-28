@@ -121,6 +121,20 @@ open class MailActivity : Activity() {
             .show()
     }
 
+    fun bindWhileAttached(view: View, f: () -> Unit) {
+        view.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    bind(f)
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    bindings.remove(f)
+                }
+            }
+        )
+    }
+
     fun bind(f: () -> Unit) {
         bindings += f
         f()
@@ -257,7 +271,7 @@ open class MailActivity : Activity() {
         }
     }
 
-    fun page(title: String, up: (() -> Unit)? = null) {
+    fun page(title: String, bottomTools: Boolean = false, up: (() -> Unit)? = null) {
         gesture = null
         leave?.invoke()
         leave = null
@@ -269,7 +283,16 @@ open class MailActivity : Activity() {
         root.clipToPadding = true
         root.setOnApplyWindowInsetsListener { v, i ->
             val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-            v.setPadding(b.left, b.top, b.right, b.bottom)
+            // The toolbar can extend behind a gesture handle. Keep tappable navigation,
+            // cutouts and the keyboard outside the controls.
+            val safe =
+                i.getInsets(
+                    WindowInsets.Type.tappableElement() or
+                        WindowInsets.Type.displayCutout() or
+                        WindowInsets.Type.ime()
+                )
+            val bottom = if (bottomTools && b.bottom <= px(60)) safe.bottom else b.bottom
+            v.setPadding(b.left, b.top, b.right, bottom)
             i
         }
         root.setBackgroundColor(-1)
@@ -312,7 +335,7 @@ open class MailActivity : Activity() {
             setTextColor(color)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, Design.textPx(context, size))
             gravity = Gravity.CENTER_VERTICAL
-            bind { typeface = Fonts.typeface(context, Fonts.WEIGHT_REGULAR) }
+            bindWhileAttached(this) { typeface = Fonts.typeface(context, Fonts.WEIGHT_REGULAR) }
         }
 
     fun append(v: View, h: Int = -2, margin: Int = 30, top: Int = 0) {
@@ -348,7 +371,7 @@ open class MailActivity : Activity() {
     fun icon(name: String, desc: String, go: () -> Unit) =
         ImageView(this).apply {
             contentDescription = desc
-            bind {
+            bindWhileAttached(this) {
                 setImageDrawable(
                     theme.getDrawable("app.email." + name)
                         ?: getDrawable(android.R.drawable.ic_menu_more)

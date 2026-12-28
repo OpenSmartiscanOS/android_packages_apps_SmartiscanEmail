@@ -30,8 +30,9 @@ class Runner : Instrumentation() {
                             it.address in listOf(addr, "p412-b@example.invalid")
                     }
                     .forEach { store.remove(it) }
+                check(store.users().none { it.address in listOf(addr, "p412-b@example.invalid") })
             } else {
-                require(existing == null)
+                require(existing == null && store.users().isEmpty())
                 stage = "MIME"
                 val m =
                     Letter(
@@ -197,6 +198,26 @@ class Runner : Instrumentation() {
                     store.sync(id)
                 }
                 check(store.rows(id, "sent").size == 3)
+                stage = "scheduled delivery"
+                val delayed = scheduler.forNamespace("org.smartiscan.email.delayed")
+                val due = System.currentTimeMillis() + 3600000L
+                val saved = store.save(id, "scheduled", m, raw, sendAt = due)
+                SyncJob.scheduleDelayed(targetContext, store, id)
+                SyncJob.schedule(targetContext, u.copy(interval = 0))
+                check(delayed.getPendingJob(id.toInt())?.isPersisted == true)
+                check(store.nextDelayed(id) == due && store.menuCounts(id)["scheduled"] == 1)
+                store.sync(id)
+                store.deliverDelayed(id)
+                check(store.rows(id, "sent").size == 3)
+                check(store.cancelDelayed(id, saved))
+                check(!store.cancelDelayed(id, saved))
+                check(delayed.getPendingJob(id.toInt()) == null)
+                check(store.rows(id, "draft").single().id == saved)
+                val dueId = store.save(id, "scheduled", m, raw, sendAt = due)
+                store.db.execSQL("UPDATE messages SET send_at=1 WHERE id=?", arrayOf<Any?>(dueId))
+                repeat(2) { store.deliverDelayed(id) }
+                check(store.rows(id, "sent").size == 4 && store.nextDelayed(id) == null)
+                check(!store.cancelDelayed(id, dueId))
                 stage = "second account"
                 val second = "p412-b@example.invalid"
                 val other =

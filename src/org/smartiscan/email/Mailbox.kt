@@ -13,7 +13,7 @@ fun MailActivity.openResult(id: Long) {
         task = {
             store.db
                 .rawQuery(
-                    "SELECT account,folder FROM messages WHERE id=? AND folder NOT IN ('blocked','trash','draft','queue')",
+                    "SELECT account,folder FROM messages WHERE id=? AND folder NOT IN ('blocked','trash','draft','queue','scheduled')",
                     arrayOf(id.toString()),
                 )
                 .use { c ->
@@ -31,6 +31,20 @@ fun MailActivity.openResult(id: Long) {
 }
 
 fun MailActivity.open(r: Row) {
+    if (r.folder == "scheduled") {
+        choose("将于" + mailDate(r.date, true) + "发送", listOf("取消定时并编辑", "删除定时邮件")) { i ->
+            work(
+                task = { store.cancelDelayed(r.account, r.id, if (i == 0) "draft" else "trash") }
+            ) { canceled ->
+                if (canceled && i == 0) open(r.copy(folder = "draft"))
+                else {
+                    if (!canceled) tip("邮件已开始发送")
+                    inbox()
+                }
+            }
+        }
+        return
+    }
     work(
         task = {
             val (raw, bcc) = store.raw(r.id)
@@ -61,11 +75,18 @@ fun MailActivity.inbox() {
     val a = current
     val box = folder
     val q = query
-    val remote = user.boxes
+    val remote = user.boxes.filter(::remoteMailbox)
+    var counts = emptyMap<String, Int>()
+    val scheduledIds = mutableSetOf<Long>()
+    fun trash(id: Long) {
+        if (id in scheduledIds) check(store.cancelDelayed(a, id, "trash"))
+        else store.move(id, "trash")
+    }
     val selected = mutableSetOf<Long>()
-    page(folders[box] ?: box) {
+    var editing = false
+    page(folders[box] ?: box, bottomTools = true) {
         when {
-            selected.isNotEmpty() -> inbox()
+            editing -> inbox()
             query.isNotEmpty() -> {
                 query = ""
                 inbox()
@@ -99,93 +120,172 @@ fun MailActivity.inbox() {
             }
         }
     }
-    val host = FrameLayout(this)
-    val base = root
-    (base.parent as ViewGroup).removeView(base)
-    host.addView(base, -1, -1)
-    setContentView(host)
-    val shade = FrameLayout(this)
-    shade.setBackgroundColor(0x66000000)
-    shade.visibility = View.GONE
-    host.addView(shade, -1, -1)
-    val side = ScrollView(this)
-    side.isFillViewport = true
-    side.isClickable = true
-    val menu = vertical()
-    side.addView(menu, -1, -2)
-    shade.addView(side, FrameLayout.LayoutParams(px(750), -1))
-    side.setOnApplyWindowInsetsListener { v, insets ->
-        val bars = insets.getInsets(WindowInsets.Type.systemBars())
-        v.setPadding(0, bars.top, 0, bars.bottom)
-        insets
-    }
-    bind {
-        menu.background = org.smartiscan.ui.PageBackground.create(this)
-        menu.setPadding(0, 0, 0, 0)
-        side.setBackgroundColor(-1)
-    }
-    val previousBack = back
-    fun closeMenu() {
-        side
-            .animate()
-            .translationX(-px(750).toFloat())
-            .setDuration(200)
-            .withEndAction { shade.visibility = View.GONE }
-            .start()
-    }
-    shade.setOnClickListener { closeMenu() }
-    fun drawer() {
-        if (shade.visibility == View.VISIBLE) return
-        shade.visibility = View.VISIBLE
-        side.requestApplyInsets()
-        side.translationX = -px(750).toFloat()
-        side.animate().translationX(0f).setDuration(200).start()
-    }
-    fun item(title: String, art: String?, active: Boolean = false, click: () -> Unit) {
-        val cell = horizontal()
-        cell.setPadding(px(30), 0, px(15), 0)
-        cell.setBackgroundColor(if (active) 0xffe4ecf8.toInt() else -1)
-        if (art != null) cell.addView(icon(art, title, click), px(90), px(90))
-        val text = label(title, 37.5f)
-        text.setSingleLine()
-        text.ellipsize = android.text.TextUtils.TruncateAt.END
-        cell.addView(text, -1, -1)
-        cell.setOnClickListener { click() }
-        menu.addView(cell, LinearLayout.LayoutParams(-1, px(125)).apply { topMargin = px(1) })
-    }
-    for (u in users) item(u.note.ifBlank { u.address }, null, u.id == current) {
-        current = u.id
-        folder = INBOX
-        query = ""
-        inbox()
-    }
-    for (key in (folders.keys + user.boxes).distinct()) {
-        val image =
-            when (key) {
-                INBOX -> "inbox"
-                "queue" -> "sending"
-                "attached" -> "attachment"
-                "draft",
-                "starred",
-                "unread",
-                "trash",
-                "vip",
-                "sent" -> key
-                else -> null
+    val accountLabel = user.note.ifBlank { user.address }
+    fun heading(value: String, size: Float) =
+        label(value, size, 0xff666666.toInt()).apply {
+            setSingleLine()
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            paint.isFakeBoldText = true
+            maxWidth = px(370)
+        }
+    val caption = horizontal().apply { isBaselineAligned = false }
+    caption.addView(heading(folders[box] ?: box, 50f))
+    caption.addView(
+        View(this).apply { setBackgroundColor(0xff666666.toInt()) },
+        LinearLayout.LayoutParams(px(7), px(7)).apply { setMargins(px(13), px(10), px(13), 0) },
+    )
+    caption.addView(
+        heading(accountLabel, 36f).apply {
+            bindWhileAttached(this) {
+                typeface =
+                    org.smartiscan.ui.Fonts.typeface(context, org.smartiscan.ui.Fonts.WEIGHT_BOLD)
             }
-        item(
-            folders[key] ?: key,
-            if (image != null) "ic_option_list_" + image else "ic_folder",
-            folder == key,
-        ) {
-            folder = key
-            query = ""
+        },
+        LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) },
+    )
+    fun searchMail() {
+        ask("搜索邮件", query) {
+            query = it
             inbox()
-            if (key in user.boxes) refreshBox(a, key)
         }
     }
-    item("添加账户", null) { welcome() }
-    item("设置", "ic_tool_options") { settings() }
+    caption.setOnClickListener { searchMail() }
+    val previousBack = back
+    fun drawer() {
+        if (root !== page || editing || leave != null) return
+        val sheet = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar)
+        val panel = vertical()
+        panel.background =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(-1)
+                val radius = px(40).toFloat()
+                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            }
+        panel.clipToOutline = true
+        val top = TitleBar(this)
+        top.setCenterView(
+            heading(accountLabel, 33.75f).apply {
+                bindWhileAttached(this) {
+                    typeface =
+                        org.smartiscan.ui.Fonts.typeface(
+                            context,
+                            org.smartiscan.ui.Fonts.WEIGHT_BOLD,
+                        )
+                }
+            }
+        )
+        top.addRightIcon("widget.menu.cancel").apply {
+            contentDescription = "取消"
+            setOnClickListener { sheet.dismiss() }
+        }
+        panel.addView(top, -1, px(120))
+        val menu = vertical()
+        val viewport = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        viewport.addView(menu, -1, -2)
+        panel.addView(
+            viewport,
+            -1,
+            minOf(
+                px(1410),
+                (root.height - root.paddingTop - root.paddingBottom - px(120)).coerceAtLeast(
+                    px(120)
+                ),
+            ),
+        )
+        fun item(title: String, art: String?, count: Int = 0, click: () -> Unit) {
+            val cell = horizontal()
+            cell.setPadding(px(38), 0, px(45), px(4))
+            val image = ImageView(this)
+            if (art != null)
+                bindWhileAttached(image) {
+                    image.setImageDrawable(theme.getDrawable("app.email." + art))
+                }
+            cell.addView(image, px(45), px(45))
+            val text = label(title, 40f)
+            text.translationY = -px(2).toFloat()
+            bindWhileAttached(text) {
+                text.typeface =
+                    org.smartiscan.ui.Fonts.typeface(this, org.smartiscan.ui.Fonts.WEIGHT_BOLD)
+            }
+            text.setSingleLine()
+            text.ellipsize = android.text.TextUtils.TruncateAt.END
+            cell.addView(text, LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = px(38) })
+            if (count > 0) {
+                val badge =
+                    label(count.toString(), 30f, -1).apply {
+                        gravity = Gravity.CENTER
+                        background =
+                            android.graphics.drawable.GradientDrawable().apply {
+                                setColor(0xffdedede.toInt())
+                                cornerRadius = px(23).toFloat()
+                            }
+                    }
+                cell.addView(badge, px(65), px(46))
+            }
+            cell.setOnClickListener {
+                sheet.dismiss()
+                click()
+            }
+            menu.addView(cell, -1, px(117))
+            menu.addView(View(this).apply { setBackgroundColor(0xfff1f1f1.toInt()) }, -1, px(3))
+        }
+        if (users.size > 1)
+            for (u in users) item(u.note.ifBlank { u.address }, null) {
+                current = u.id
+                folder = INBOX
+                query = ""
+                inbox()
+            }
+        for (key in ((folders.keys - "blocked") + remote + "blocked").distinct()) {
+            if (key == "blocked") menu.addView(Space(this), -1, px(90))
+            val image =
+                when (key) {
+                    INBOX -> "inbox"
+                    "queue" -> "sending"
+                    "scheduled" -> "timer"
+                    "attached" -> "attachment"
+                    "draft",
+                    "starred",
+                    "unread",
+                    "trash",
+                    "vip",
+                    "sent" -> key
+                    else -> null
+                }
+            item(
+                folders[key] ?: key,
+                if (image != null) "ic_option_list_" + image else "ic_folder",
+                counts[key] ?: 0,
+            ) {
+                folder = key
+                query = ""
+                inbox()
+                if (key in remote) refreshBox(a, key)
+            }
+        }
+        item("搜索邮件", null) { searchMail() }
+        item("添加账户", null) { welcome() }
+        val shade =
+            FrameLayout(this).apply {
+                setBackgroundColor(0x99000000.toInt())
+                setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, root.paddingBottom)
+                setOnClickListener { sheet.dismiss() }
+                panel.isClickable = true
+                addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            }
+        sheet.setContentView(shade)
+        sheet.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))
+            setLayout(-1, -1)
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setWindowAnimations(android.R.style.Animation_InputMethod)
+        }
+        sheet.setCanceledOnTouchOutside(true)
+        val close: () -> Unit = { sheet.dismiss() }
+        sheet.setOnDismissListener { if (leave === close) leave = null }
+        leave = close
+        sheet.show()
+    }
     var exposed: View? = null
     fun collapse() {
         exposed?.animate()?.translationX(0f)?.setDuration(350)?.start()
@@ -193,22 +293,14 @@ fun MailActivity.inbox() {
     }
     back = {
         when {
-            shade.visibility == View.VISIBLE -> closeMenu()
             exposed != null -> collapse()
-            column.tag == true -> inbox()
             else -> previousBack()
         }
     }
     bar.removeAllLeftViews()
-    bar.addLeftView(icon("ic_tool_options", "邮箱", ::drawer))
-    action("编辑") {
-        if (column.tag == true || selected.isNotEmpty()) {
-            inbox()
-        } else {
-            bar.setTitle("选择邮件")
-            column.tag = true
-            (bar.getRightView(0) as? TextView)?.text = "取消"
-        }
+    bar.addLeftIcon("widget.titlebar.settings").apply {
+        contentDescription = "设置"
+        setOnClickListener { settings() }
     }
     val bottom = horizontal()
     bottom.setBackgroundColor(-1)
@@ -216,65 +308,85 @@ fun MailActivity.inbox() {
     fun tools() {
         bottom.removeAllViews()
         fun tool(key: String, desc: String, go: () -> Unit) {
-            bottom.addView(icon(key, desc, go), LinearLayout.LayoutParams(0, -1, 1f))
+            val button = icon(key, desc, go)
+            button.isEnabled = selected.isNotEmpty()
+            button.alpha = if (button.isEnabled) 1f else .4f
+            bottom.addView(button, LinearLayout.LayoutParams(0, -1, 1f))
         }
-        if (selected.isEmpty()) {
-            bar.setTitle(if (column.tag == true) "选择邮件" else folders[box] ?: box)
-            tool("ic_tool_refresh", "刷新", ::refresh)
-            tool("ic_folder", "文件夹", ::drawer)
-            tool("ic_tool_creat", "写邮件") { compose(Letter()) }
-            tool("ic_tool_more", "搜索") {
-                ask("搜索邮件", query) {
-                    query = it
-                    inbox()
-                }
+        if (!editing) {
+            bar.setCenterView(caption)
+            bottom.setPadding(px(54), 0, px(54), 0)
+            fun control(key: String, desc: String, w: Int, h: Int, click: () -> Unit) {
+                val frame = FrameLayout(this)
+                frame.addView(
+                    icon(key, desc, click),
+                    FrameLayout.LayoutParams(px(w), px(h), Gravity.CENTER),
+                )
+                frame.setOnClickListener { click() }
+                bottom.addView(frame, px(if (w == 160) 216 else 120), -1)
             }
-            tool("ic_tool_options", "设置") { settings() }
+            fun space() {
+                bottom.addView(Space(this), LinearLayout.LayoutParams(0, -1, 1f))
+            }
+            control("ic_tool_options", "邮件菜单", 90, 90, ::drawer)
+            space()
+            control("ic_tool_creat", "写邮件", 160, 120) { compose(Letter()) }
+            space()
+            control("ic_tool_refresh", "刷新", 90, 90, ::refresh)
         } else {
-            bar.setTitle("已选择 " + selected.size + " 封")
+            bottom.setPadding(0, 0, 0, 0)
+            bar.setTitle(if (selected.isEmpty()) "选择邮件" else "已选择 " + selected.size + " 封")
+            val ids = selected.toList()
             tool("ic_tool_mark_as_read", "标记") {
                 choose("标记", listOf("已读", "未读", "星标", "取消星标")) { i ->
                     work(
-                        task = {
-                            selected.toList().forEach {
-                                store.flags(it, if (i < 2) 1 else 2, i % 2 == 0)
-                            }
-                        }
+                        task = { ids.forEach { store.flags(it, if (i < 2) 1 else 2, i % 2 == 0) } }
                     ) {
                         inbox()
                     }
                 }
             }
-            tool("ic_folder", "移动") { transfer(selected.toList()) }
-            tool("ic_delete", "删除") {
-                work(task = { selected.toList().forEach { store.move(it, "trash") } }) { inbox() }
+            tool("ic_folder", "移动") {
+                if (ids.any { it in scheduledIds }) tip("请先取消定时") else transfer(ids)
             }
+            tool("ic_delete", "删除") { work(task = { ids.forEach { trash(it) } }) { inbox() } }
         }
     }
+    fun beginEdit() {
+        if (editing) return
+        collapse()
+        editing = true
+        bar.removeAllRightViews()
+        action("取消") { inbox() }
+    }
+    bar.addRightView(
+        symbol(MailSymbol.EDIT, "编辑") {
+            beginEdit()
+            tools()
+        }
+    )
     tools()
     var start = 0f
     var initial = 0f
     var atTop = false
-    var inDrawer = false
-    gesture = { event ->
+    gesture = letGesture@{ event ->
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 initial = event.rawX
                 start = event.rawY
                 atTop = scroll.scrollY == 0
-                inDrawer = shade.visibility == View.VISIBLE
             }
             MotionEvent.ACTION_UP -> {
                 val dx = event.rawX - initial
                 val dy = event.rawY - start
-                if (inDrawer) {
-                    if (-dx > px(160) && -dx > abs(dy)) closeMenu()
-                } else if (atTop && dy > px(180) && dy > abs(dx)) refresh()
+                if (editing) return@letGesture
+                if (atTop && dy > px(180) && dy > abs(dx)) refresh()
                 else if (initial < px(185) && dx > px(190) && dx > abs(dy)) drawer()
             }
         }
     }
-    work(task = { store.rows(a, box, q) }) { rows ->
+    work(task = { store.rows(a, box, q) to store.menuCounts(a) }) { (rows, totals) ->
+        counts = totals
         if (root !== page) return@work
         if (rows.isEmpty())
             append(
@@ -285,61 +397,121 @@ fun MailActivity.inbox() {
                 30,
                 350,
             )
-        val byId = rows.filter { it.mid.isNotBlank() }.associateBy { it.mid }
+        val byId =
+            rows
+                .filter {
+                    it.mid.isNotBlank() && it.folder !in listOf("draft", "scheduled", "queue")
+                }
+                .associateBy { it.mid }
         val conversations =
             rows.groupBy { msg ->
                 var parent = msg
-                repeat(16) { parent = byId[parent.parent] ?: parent }
+                if (msg.folder !in listOf("draft", "scheduled", "queue"))
+                    repeat(16) { parent = byId[parent.parent] ?: parent }
                 parent.id
             }
         conversations.values.forEach { thread ->
             val r = thread.first()
+            if (r.folder == "scheduled") scheduledIds += r.id
             val unread = thread.any { it.flags and 1 == 0 }
             val line = horizontal()
             line.setBackgroundColor(-1)
             val mark = ImageView(this)
-            line.addView(mark, px(70), px(90))
+            line.addView(
+                mark,
+                LinearLayout.LayoutParams(px(30), px(30)).apply {
+                    setMargins(px(25), px(7), px(25), 0)
+                },
+            )
             fun update() {
                 mark.setImageDrawable(
                     if (selected.contains(r.id))
                         getDrawable(android.R.drawable.checkbox_on_background)
-                    else if (unread) theme.getDrawable("app.email.ic_unread") else null
+                    else if (unread)
+                        theme.getDrawable("app.email.ic_unread")
+                            ?: android.graphics.drawable.GradientDrawable().apply {
+                                shape = android.graphics.drawable.GradientDrawable.OVAL
+                                setColor(0xff6894ec.toInt())
+                            }
+                    else null
                 )
             }
             bind { update() }
             val body = vertical()
             line.addView(body, LinearLayout.LayoutParams(0, -2, 1f))
+            fun oneLine(value: String, size: Float, color: Int) =
+                label(value, size, color).apply {
+                    setSingleLine()
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
             val title = horizontal()
             val name =
-                label(r.sender + if (thread.size > 1) " (" + thread.size + ")" else "", 42.5f)
-            name.setSingleLine()
-            title.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
-            title.addView(label(r.date.take(16), 30f, 0xff888888.toInt()))
-            body.addView(title)
-            val subject = horizontal()
-            val t = label(r.title.ifBlank { "(无主题)" })
-            t.setSingleLine()
-            subject.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
-            if (r.attached)
-                subject.addView(icon("ic_cell_attachment", "附件") { open(r) }, px(50), px(50))
-            if (r.flags and 12 != 0)
-                subject.addView(
-                    icon(if (r.flags and 4 != 0) "ic_list_reply" else "ic_list_forward", "已处理") {
-                        open(r)
-                    },
-                    px(50),
-                    px(50),
+                oneLine(
+                    mailName(r.sender) + if (thread.size > 1) " (" + thread.size + ")" else "",
+                    45f,
+                    0xff343434.toInt(),
                 )
-            body.addView(subject)
-            body.addView(label(r.snippet, 35f, 0xff888888.toInt()).apply { setSingleLine() })
-            line.addView(
-                icon(if (r.flags and 2 != 0) "ic_cell_favorite" else "ic_tool_unfavorite", "星标") {
-                    work(task = { store.flags(r.id, 2, r.flags and 2 == 0) }) { inbox() }
+            name.contentDescription = r.sender
+            name.translationY = px(1).toFloat()
+            title.addView(name, LinearLayout.LayoutParams(0, -1, 1f))
+            fun indicator(art: String, desc: String) {
+                val iv = ImageView(this).apply { translationY = px(3).toFloat() }
+                iv.contentDescription = desc
+                bind { iv.setImageDrawable(theme.getDrawable("app.email." + art)) }
+                title.addView(
+                    iv,
+                    LinearLayout.LayoutParams(px(30), px(30)).apply { rightMargin = px(15) },
+                )
+            }
+            if (r.flags and 2 != 0) indicator("ic_cell_favorite", "已加旗标")
+            if (r.flags and 12 != 0)
+                indicator(
+                    when (r.flags and 12) {
+                        12 -> "ic_list_forward_and_replay"
+                        4 -> "ic_list_reply"
+                        else -> "ic_list_forward"
+                    },
+                    "已处理",
+                )
+            if (r.attached) indicator("ic_cell_attachment", "附件")
+            title.addView(
+                oneLine(
+                        mailDate(r.date),
+                        33.75f,
+                        if (unread) 0xff4876d9.toInt() else 0xff999999.toInt(),
+                    )
+                    .apply {
+                        maxWidth = px(265)
+                        translationY = px(5).toFloat()
+                    }
+            )
+            body.addView(title, -1, px(57))
+            body.addView(
+                oneLine(r.title.ifBlank { "(无主题)" }, 37.5f, 0xff7f7f7f.toInt()).apply {
+                    translationY = px(2).toFloat()
                 },
-                px(100),
-                px(90),
+                -1,
+                px(54),
+            )
+            body.addView(
+                oneLine(r.snippet, 33.75f, 0xff999999.toInt()).apply {
+                    translationY = px(4).toFloat()
+                },
+                -1,
+                px(54),
+            )
+            val arrow =
+                ImageView(this).apply {
+                    translationX = -px(5).toFloat()
+                    translationY = px(1).toFloat()
+                }
+            bind { arrow.setImageDrawable(theme.getDrawable("widget.list.arrow")) }
+            line.addView(
+                arrow,
+                LinearLayout.LayoutParams(px(55), px(67)).apply { rightMargin = px(10) },
             )
             fun select() {
+                beginEdit()
                 if (r.id in selected) selected.removeAll(thread.map { it.id }.toSet())
                 else selected.addAll(thread.map { it.id })
                 update()
@@ -351,7 +523,7 @@ fun MailActivity.inbox() {
             }
             line.setOnClickListener {
                 when {
-                    selected.isNotEmpty() || column.tag == true -> select()
+                    editing -> select()
                     thread.size > 1 ->
                         choose("会话", thread.map { it.sender + " " + it.date }) { open(thread[it]) }
                     else -> open(r)
@@ -360,6 +532,7 @@ fun MailActivity.inbox() {
             var x = 0f
             var y = 0f
             line.setOnTouchListener { v, e ->
+                if (editing) return@setOnTouchListener false
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         if (exposed !== v) collapse()
@@ -406,9 +579,10 @@ fun MailActivity.inbox() {
             reveal(if (unread) "标为已读" else "标为未读", 0xff517ad9.toInt()) {
                 thread.forEach { store.flags(it.id, 1, unread) }
             }
-            reveal("删除", 0xffd65050.toInt()) { thread.forEach { store.move(it.id, "trash") } }
+            reveal("删除", 0xffd65050.toInt()) { thread.forEach { trash(it.id) } }
             slot.addView(line, -1, -1)
-            append(slot, 218, 0, 1)
+            append(slot, 208, 0)
+            divider()
         }
     }
 }
@@ -616,7 +790,7 @@ fun MailActivity.settings() {
         if (users.isNotEmpty()) action(user)
     }
     val section = label("账户设置", 33.75f, 0xff888888.toInt())
-    bind {
+    bindWhileAttached(section) {
         section.typeface =
             org.smartiscan.ui.Fonts.typeface(this, org.smartiscan.ui.Fonts.WEIGHT_BOLD)
     }
@@ -649,7 +823,7 @@ fun MailActivity.settings() {
             }
         }
     val defaultUser = users.find { it.id == options.primary } ?: users.firstOrNull()
-    line("默认账户", defaultUser?.address.orEmpty(), TOP, 89) {
+    line("默认账户", defaultUser?.let { it.note.ifBlank { it.address } }.orEmpty(), TOP, 89) {
         accountAction {
             choose("默认账户", users.map { it.address }) { i ->
                 options = options.copy(primary = users[i].id)

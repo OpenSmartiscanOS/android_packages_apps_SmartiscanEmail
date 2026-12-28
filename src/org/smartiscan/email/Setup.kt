@@ -20,7 +20,7 @@ private val providers =
     )
 
 fun MailActivity.welcome() {
-    page("添加账户", if (users.isEmpty()) null else ({ inbox() }))
+    page("添加账户", up = if (users.isEmpty()) null else ({ inbox() }))
     providers.entries.forEachIndexed { i, (key, title) ->
         val item = ListItemText(this)
         item.setArrowVisible(false)

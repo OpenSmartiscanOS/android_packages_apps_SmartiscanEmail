@@ -19,7 +19,7 @@ private fun decodePhoto(f: Attachment, edge: Int): android.graphics.Bitmap {
 private fun MailActivity.preview(f: Attachment, backToMessage: () -> Unit) {
     val image = f.type.startsWith("image/")
     if (!image && !f.type.startsWith("text/")) return tip("请保存后使用对应应用打开")
-    page(f.name, backToMessage)
+    page(f.name, up = backToMessage)
     val screen = root
     if (image)
         work(task = { decodePhoto(f, 2048) }) { b ->
@@ -35,20 +35,54 @@ private fun MailActivity.preview(f: Attachment, backToMessage: () -> Unit) {
 }
 
 fun MailActivity.detail(m: Letter, row: Row?) {
-    page("邮件") { if (row == null) finish() else inbox() }
+    page(if (row == null) "邮件" else "", bottomTools = row != null) {
+        if (row == null) finish() else inbox()
+    }
     column.setBackgroundColor(-1)
     column.isFocusableInTouchMode = true
     column.requestFocus()
-    append(label(m.subject.ifEmpty { "(无主题)" }, 50f), -2, 40, 38)
-    val from = label(m.from, 40f)
-    append(from, -2, 40, 25)
-    val more = label("收件人：" + m.to + if (m.cc.isBlank()) "" else "\n抄送：" + m.cc, 32f)
-    append(more, -2, 40, 15)
-    more.visibility = View.GONE
-    from.setOnClickListener {
-        more.visibility = if (more.visibility == View.GONE) View.VISIBLE else View.GONE
+    fun participant(name: String, value: String) {
+        val group = horizontal()
+        group.setPadding(px(40), 0, px(40), 0)
+        group.addView(label(name + ":", 33.75f, 0xffbbbbbb.toInt()), px(130), -1)
+        val chip = label(mailName(value) + "  ›", 37.5f, 0xff4876d9.toInt())
+        chip.setSingleLine()
+        chip.ellipsize = android.text.TextUtils.TruncateAt.END
+        chip.setPadding(px(25), 0, px(24), 0)
+        chip.background =
+            android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = px(38).toFloat()
+                setColor(0xffe7efff.toInt())
+                setStroke(px(2), 0xffcbdcff.toInt())
+            }
+        chip.contentDescription = value
+        chip.setOnClickListener {
+            org.smartiscan.ui.app.AlertDialog.Builder(this)
+                .setTitle(name)
+                .setMessage(value)
+                .setPositiveButton("确定", null)
+                .show()
+        }
+        group.addView(chip, -2, px(61))
+        append(group, 88, 0, if (name == "发件人") 18 else 0)
     }
-    append(label(m.date, 30f, 0xff777777.toInt()), -2, 40, 15)
+    participant("发件人", m.from)
+    participant("收件人", m.to)
+    if (m.cc.isNotBlank()) participant("抄送", m.cc)
+    append(Space(this), 35, 0)
+    divider()
+    val subject = horizontal()
+    subject.setPadding(px(40), 0, px(28), 0)
+    val title =
+        label(m.subject.ifEmpty { "(无主题)" }, 40f).apply {
+            minHeight = px(90)
+            setPadding(0, 0, 0, px(16))
+        }
+    subject.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+    append(subject, -2, 0)
+    append(label(mailDate(m.date, true), 33.75f, 0xffbbbbbb.toInt()), 46, 40)
+    append(Space(this), 8, 0)
+    divider()
     val screen = root
     m.files.forEachIndexed { index, file ->
         val item =
@@ -117,6 +151,7 @@ fun MailActivity.detail(m: Letter, row: Row?) {
         append(web, -2, 25, 35)
         val content = column
         val viewer = scroll
+        viewer.isVerticalScrollBarEnabled = false
         viewer.post { viewer.scrollTo(0, 0) }
         leave = {
             content.removeView(web)
@@ -127,15 +162,43 @@ fun MailActivity.detail(m: Letter, row: Row?) {
     if (row == null) return
     val a = row.account
     val id = row.id
-    action(if (row.flags and 2 == 0) "星标" else "取消星标") {
-        work(task = { store.flags(id, 2, row.flags and 2 == 0) }) {
-            if (root === screen) open(row.copy(flags = row.flags xor 2))
-        }
-    }
+    subject.addView(
+        icon(
+                if (row.flags and 2 == 0) "ic_tool_unfavorite" else "ic_tool_favorite",
+                if (row.flags and 2 == 0) "加注旗标" else "取消旗标",
+            ) {
+                work(task = { store.flags(id, 2, row.flags and 2 == 0) }) {
+                    if (root === screen) open(row.copy(flags = row.flags xor 2))
+                }
+            }
+            .apply { if (row.flags and 2 == 0) alpha = .20f },
+        px(90),
+        px(90),
+    )
+    bar.addRightView(
+        icon("ic_delete", "删除") {
+                work(task = { store.move(id, "trash") }) { if (root === screen) inbox() }
+            }
+            .apply {
+                layoutParams = RelativeLayout.LayoutParams(px(90), px(90))
+                imageTintList = android.content.res.ColorStateList.valueOf(0xffff4848.toInt())
+                background =
+                    android.graphics.drawable
+                        .GradientDrawable()
+                        .apply {
+                            cornerRadius = px(15).toFloat()
+                            setColor(0xffffe7e7.toInt())
+                        }
+                        .let { android.graphics.drawable.InsetDrawable(it, 0, px(7), 0, px(7)) }
+            }
+    )
     val tools = horizontal()
     root.addView(tools, -1, px(120))
     fun tool(n: String, d: String, f: () -> Unit) {
-        tools.addView(icon(n, d, f), LinearLayout.LayoutParams(0, -1, 1f))
+        val cell = FrameLayout(this)
+        cell.addView(icon(n, d, f), FrameLayout.LayoutParams(px(90), px(90), Gravity.CENTER))
+        cell.setOnClickListener { f() }
+        tools.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
     }
     fun reply(all: Boolean = false, forward: Boolean = false, quick: String = "") {
         val to = if (forward) "" else m.reply.ifBlank { m.from }
@@ -165,10 +228,29 @@ fun MailActivity.detail(m: Letter, row: Row?) {
             flag = if (forward) 8 else 4,
         )
     }
+    bar.addRightView(symbol(MailSymbol.TOOLS, "快速回复") { templates { reply(quick = it) } })
+    bar.addRightView(
+        symbol(MailSymbol.TASK, "添加任务") {
+            val intent =
+                android.content
+                    .Intent(
+                        android.content.Intent.ACTION_INSERT,
+                        android.provider.CalendarContract.Events.CONTENT_URI,
+                    )
+                    .putExtra(android.provider.CalendarContract.Events.TITLE, m.subject)
+            try {
+                startActivity(intent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                tip("没有可用的日历应用")
+            }
+        }
+    )
+    tool("ic_tool_mark_as_unread", "标为未读") {
+        work(task = { store.flags(id, 1, false) }) { if (root === screen) inbox() }
+    }
     tool("ic_tool_reply", "回复") { reply() }
-    tool("ic_tool_reply_all", "全部回复") { reply(all = true) }
+    tool("ic_tool_reply_all", "回复全部") { reply(all = true) }
     tool("ic_tool_forward", "转发") { reply(forward = true) }
-    tool("ic_delete", "删除") { work(task = { store.move(id, "trash") }) { inbox() } }
     tool("ic_tool_more", "更多") {
         choose("更多", listOf("快速回复", "添加重要联系人", "屏蔽发件人", "标为未读")) { i ->
             when (i) {

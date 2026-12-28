@@ -22,14 +22,15 @@ val searchUri: Uri by lazy { Uri.parse("content://org.smartiscan.email.search/me
 val folders =
     linkedMapOf(
         INBOX to "收件箱",
+        "vip" to "重要收件箱",
+        "starred" to "已加旗标",
         "unread" to "未读邮件",
-        "starred" to "星标邮件",
-        "vip" to "重要联系人",
-        "attached" to "有附件的邮件",
-        "draft" to "草稿箱",
-        "queue" to "发件箱",
-        "sent" to "已发送",
-        "trash" to "已删除",
+        "sent" to "已发送邮件",
+        "queue" to "正在发送",
+        "scheduled" to "定时邮件",
+        "draft" to "草稿",
+        "trash" to "已删除邮件",
+        "attached" to "邮件附件",
         "blocked" to "已屏蔽邮件",
     )
 
@@ -97,7 +98,7 @@ object Vault {
         }
 }
 
-class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.db", null, 2) {
+class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.db", null, 3) {
     companion object {
         @Volatile private var instance: Store? = null
 
@@ -120,6 +121,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
             "CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER REFERENCES users ON DELETE CASCADE,source TEXT,uid TEXT,folder TEXT,sender TEXT,title TEXT,snippet TEXT,date TEXT,flags INTEGER,attached INTEGER,mid TEXT,parent TEXT,path TEXT,bcc TEXT,UNIQUE(account,source,uid))"
         )
         addSync(db)
+        addSchedule(db)
         db.execSQL("CREATE INDEX by_folder ON messages(account,folder,id)")
         db.execSQL(
             "CREATE TABLE lists(account INTEGER REFERENCES users ON DELETE CASCADE,kind TEXT,value TEXT,PRIMARY KEY(account,kind,value))"
@@ -130,8 +132,13 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
         db.execSQL("ALTER TABLE messages ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
     }
 
+    private fun addSchedule(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN send_at INTEGER NOT NULL DEFAULT 0")
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) addSync(db)
+        if (oldVersion < 3) addSchedule(db)
     }
 
     val db
@@ -275,6 +282,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
         ctx.getSystemService(NotificationManager::class.java)?.cancel(u.id.toInt())
         ctx.getSystemService(android.app.job.JobScheduler::class.java)
             ?.cancel(410000 + u.id.toInt())
+        SyncJob.cancelDelayed(ctx, u.id)
         db.delete("users", "id=?", byId(u.id))
         dir(u.id).deleteRecursively()
         changed()
@@ -341,7 +349,9 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
         uid: String = UUID.randomUUID().toString(),
         flags: Int = 1,
         replace: Long = 0,
+        sendAt: Long = 0,
     ): Long {
+        require(if (box == "scheduled") sendAt > System.currentTimeMillis() else sendAt == 0L)
         val sender = single(m.from.substringAfterLast('<').substringBefore('>').trim()).take(254)
         val target =
             if (box == INBOX && sender.lowercase() in values(a, "blocked")) "blocked" else box
@@ -350,12 +360,20 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
             ContentValues().apply {
                 put("account", a)
                 put("source", box)
+                put("send_at", sendAt)
                 put("uid", uid)
                 put("folder", target)
                 put("sender", sender)
                 put("title", m.subject.take(512))
-                put("snippet", m.plain.take(240))
-                put("date", m.date.take(80))
+                put("snippet", messageSnippet(m))
+                put(
+                    "date",
+                    if (sendAt > 0)
+                        java.time.Instant.ofEpochMilli(sendAt)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .format(java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                    else m.date.take(80),
+                )
                 put("flags", flags)
                 put("attached", m.files.isNotEmpty())
                 put("mid", m.mid)
@@ -385,9 +403,46 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
         return id
     }
 
+    fun menuCounts(a: Long) =
+        db.rawQuery(
+                "SELECT folder,count(*) FROM messages WHERE account=? AND folder IN ('draft','scheduled','queue') GROUP BY folder",
+                byId(a),
+            )
+            .use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) } }
+
+    fun nextDelayed(a: Long): Long? =
+        db.rawQuery(
+                "SELECT MIN(send_at) FROM messages WHERE account=? AND source='scheduled' AND folder IN ('scheduled','queue') AND send_at>0",
+                byId(a),
+            )
+            .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+
+    fun cancelDelayed(a: Long, id: Long, destination: String = "draft"): Boolean {
+        require(destination == "draft" || destination == "trash")
+        val values =
+            ContentValues().apply {
+                put("folder", destination)
+                put("source", "draft")
+                put("send_at", 0L)
+            }
+        val canceled =
+            db.update(
+                "messages",
+                values,
+                "id=? AND account=? AND folder='scheduled' AND source='scheduled' AND send_at>0",
+                arrayOf(id.toString(), a.toString()),
+            ) == 1
+        if (canceled) {
+            changed()
+            SyncJob.scheduleDelayed(ctx, this, a)
+        }
+        return canceled
+    }
+
     fun move(id: Long, folder: String) {
+        require(folder != "scheduled" && folder != "queue")
         db.execSQL(
-            "UPDATE messages SET folder=?,revision=revision+1 WHERE id=?",
+            "UPDATE messages SET folder=?,revision=revision+1 WHERE id=? AND NOT (folder='scheduled' AND send_at>0)",
             arrayOf<Any?>(folder, id),
         )
         changed()
@@ -400,6 +455,49 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
             arrayOf<Any?>(mask, id),
         )
         changed()
+    }
+
+    @Synchronized
+    fun deliverDelayed(id: Long) {
+        val u = users().firstOrNull { it.id == id } ?: return
+        val due = nextDelayed(id) ?: return
+        if (due > System.currentTimeMillis()) return
+        val p = OAuth.active(this, id, profile(id))
+        val messages =
+            db.rawQuery(
+                    "SELECT id FROM messages WHERE account=? AND folder IN ('scheduled','queue') AND source='scheduled' AND sender=? AND send_at>0 AND send_at<=? ORDER BY send_at LIMIT 20",
+                    arrayOf(id.toString(), u.address, System.currentTimeMillis().toString()),
+                )
+                .use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+        for (message in messages) {
+            // Claim the row before SMTP so cancellation and handoff cannot both win.
+            val claim = ContentValues().apply { put("folder", "queue") }
+            if (
+                db.update(
+                    "messages",
+                    claim,
+                    "id=? AND folder IN ('scheduled','queue') AND send_at>0 AND send_at<=?",
+                    arrayOf(message.toString(), System.currentTimeMillis().toString()),
+                ) != 1
+            )
+                continue
+            try {
+                deliver(p, message)
+            } catch (e: Exception) {
+                db.execSQL(
+                    "UPDATE messages SET folder='scheduled' WHERE id=? AND folder='queue'",
+                    arrayOf<Any?>(message),
+                )
+                throw e
+            }
+        }
+    }
+
+    private fun deliver(p: Profile, message: Long) {
+        val (data, bcc) = raw(message)
+        val m = Wire.parse(data)
+        Transport.send(p, Letter(to = m.to, cc = m.cc, bcc = bcc), data)
+        move(message, "sent")
     }
 
     @Synchronized
@@ -416,10 +514,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
                 .use { c -> buildList<Long> { while (c.moveToNext()) add(c.getLong(0)) } }
         for (message in outgoing) {
             try {
-                val (data, bcc) = raw(message)
-                val m = Wire.parse(data)
-                Transport.send(p, Letter(to = m.to, cc = m.cc, bcc = bcc), data)
-                move(message, "sent")
+                deliver(p, message)
             } catch (e: Exception) {
                 sendFailure = e
                 break

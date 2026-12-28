@@ -12,6 +12,7 @@ class MailTest {
             listOf(
                 "draft",
                 "queue",
+                "scheduled",
                 "sent",
                 "blocked",
                 "trash",
@@ -19,6 +20,37 @@ class MailTest {
                 "",
                 "a\nb",
             )) assertFalse(remoteMailbox(name))
+    }
+
+    @Test
+    fun headerLabels() {
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        val today = java.time.LocalDate.of(2026, 12, 28)
+        val raw = "Mon, 28 Dec 2026 00:41:00 +0000 (UTC)"
+        assertEquals("08:41", mailDate(raw, false, zone, today))
+        assertEquals("12月28日", mailDate(raw, false, zone, today.minusDays(1)))
+        assertEquals("2026年12月28日周一，上午8:41", mailDate(raw, true, zone, today))
+        assertEquals("bad date", mailDate("bad date"))
+        assertEquals("sender0", mailName("sender0@example.invalid"))
+        assertEquals("张三", mailName("张三 <sender0@example.invalid>"))
+    }
+
+    @Test
+    fun previews() {
+        assertEquals(
+            "中文 HTML body",
+            messageSnippet(
+                Letter(
+                    plain = "plain",
+                    html = "<b>中文 HTML body</b><script>document.write(123)</script><img src='x'>",
+                )
+            ),
+        )
+        assertEquals(
+            "one two",
+            messageSnippet(Letter(plain = "one\ntwo", html = "<style>test</style>")),
+        )
+        assertEquals(240, messageSnippet(Letter(plain = "x".repeat(500))).length)
     }
 
     @Test

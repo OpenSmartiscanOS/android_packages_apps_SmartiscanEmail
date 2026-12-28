@@ -100,10 +100,11 @@ fun MailActivity.compose(
     origin: Row? = null,
     flag: Int = 0,
 ) {
-    page("写邮件") {
+    page("") {
         autosave?.invoke()
         inbox()
     }
+    column.setBackgroundColor(-1)
     val screen = root
     val account = user
     val fields = mutableListOf<TextField>()
@@ -115,8 +116,8 @@ fun MailActivity.compose(
     fun address(label: String, initial: String): LinearLayout {
         val group = horizontal()
         group.setBackgroundColor(-1)
-        group.setPadding(px(30), 0, px(30), 0)
-        group.addView(label(label, 37.5f, 0xff888888.toInt()), px(170), -1)
+        group.setPadding(px(40), 0, px(15), 0)
+        group.addView(label(label + ":", 33.75f, 0xffbbbbbb.toInt()), px(130), -1)
         val text = TextField(this)
         embedded(text)
         text.setSingleLine()
@@ -125,9 +126,9 @@ fun MailActivity.compose(
         text.setText(initial)
         fields += text
         group.addView(text, LinearLayout.LayoutParams(0, -1, 1f))
-        val plus = label("＋", 55f)
-        group.addView(plus, px(80), -1)
-        append(group, 125, 0, 1)
+        val plus = symbol(MailSymbol.PLUS, "添加联系人") {}
+        group.addView(plus, px(90), px(90))
+        append(group, 133, 0)
         val suggestions = vertical()
         append(suggestions, -2, 0)
         fun suggest(show: Boolean) {
@@ -200,21 +201,41 @@ fun MailActivity.compose(
         cc.visibility = View.GONE
         bcc.visibility = View.GONE
     }
-    val from = label("   抄送/密送，发件人：" + account.address, 35f, 0xff777777.toInt())
-    from.setBackgroundColor(-1)
-    append(from, 120, 0, 1)
-    from.setOnClickListener {
+    divider()
+    val summary = horizontal()
+    summary.setPadding(px(40), px(13), px(15), 0)
+    val from =
+        label("", 33.75f, 0xffbbbbbb.toInt()).apply {
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+        }
+    summary.addView(from, LinearLayout.LayoutParams(0, -1, 1f))
+    fun updateSummary() {
+        from.text = (if (cc.visibility == View.GONE) "抄送/密送，" else "") + "发件人: " + account.address
+    }
+    updateSummary()
+    fun toggleCopy() {
         cc.visibility = if (cc.visibility == View.GONE) View.VISIBLE else View.GONE
         bcc.visibility = cc.visibility
+        updateSummary()
     }
+    summary.addView(symbol(MailSymbol.DOWN, "详情", ::toggleCopy), px(90), px(90))
+    summary.setOnClickListener { toggleCopy() }
+    append(summary, 117, 0)
+    divider()
+    val subjectRow = horizontal()
+    subjectRow.setPadding(px(40), 0, px(15), 0)
+    subjectRow.addView(label("主    题:", 33.75f, 0xffbbbbbb.toInt()), px(132), -1)
     val subject = TextField(this)
+    subject.contentDescription = "主题"
     subject.setSingleLine()
-    subject.hint = "主题"
     subject.filters = arrayOf(InputFilter.LengthFilter(200))
     subject.setText(m.subject)
     subject.changed { dirty = true }
-    embedded(subject, 30, white = true)
-    append(subject, 125, 0, 1)
+    embedded(subject)
+    subjectRow.addView(subject, LinearLayout.LayoutParams(0, -1, 1f))
+    append(subjectRow, 128, 0)
+    divider()
     val tiles = vertical()
     append(tiles, -2, 0)
     fun render() {
@@ -241,11 +262,8 @@ fun MailActivity.compose(
             if (draft == 0L && account.signature.isNotEmpty()) "\n\n" + account.signature else ""
     )
     body.changed { dirty = true }
-    append(body, -2, 0, 1)
-    val tools = horizontal()
-    tools.setBackgroundColor(-1)
-    root.addView(tools, -1, px(120))
-    tools.addView(
+    append(body, -2, 0)
+    subjectRow.addView(
         icon("ic_add_attachment", "添加附件") {
             pickFiles(multiple = true) { uris ->
                 work(
@@ -260,19 +278,89 @@ fun MailActivity.compose(
                 }
             }
         },
-        px(160),
-        -1,
+        px(90),
+        px(90),
     )
-    val quick = label("快速回复")
-    quick.setOnClickListener {
-        templates { body.text?.insert(body.selectionStart.coerceAtLeast(0), it) }
+    val send = symbol(MailSymbol.SEND, "发送") {}
+    bar.addRightView(send)
+    bar.addRightView(
+        symbol(MailSymbol.TOOLS, "插入快速回复") {
+            templates { body.text?.insert(body.selectionStart.coerceAtLeast(0), it) }
+        }
+    )
+    var sendAt = 0L
+    val timing = horizontal()
+    timing.visibility = View.GONE
+    root.addView(timing, -1, px(120))
+    val timeLabel = label("").apply { gravity = Gravity.CENTER }
+    timing.addView(timeLabel, LinearLayout.LayoutParams(0, -1, 1f))
+    val clear = label("取消定时").apply { gravity = Gravity.CENTER }
+    timing.addView(clear, px(200), -1)
+    clear.setOnClickListener {
+        sendAt = 0
+        timing.visibility = View.GONE
+        send.contentDescription = "发送"
     }
-    tools.addView(quick, px(280), -1)
-    val save = label("保存草稿")
-    tools.addView(save, px(260), -1)
-    val send = action("发送") {}
+    fun chooseTime() {
+        val initial =
+            java.util.Calendar.getInstance().apply {
+                if (sendAt != 0L) timeInMillis = sendAt else add(java.util.Calendar.HOUR, 1)
+            }
+        android.app
+            .DatePickerDialog(
+                this,
+                { _, year, month, day ->
+                    android.app
+                        .TimePickerDialog(
+                            this,
+                            { _, hour, minute ->
+                                val picked =
+                                    java.util.Calendar.getInstance().apply {
+                                        clear()
+                                        set(year, month, day, hour, minute)
+                                    }
+                                if (picked.timeInMillis <= System.currentTimeMillis())
+                                    tip("定时发送时间需晚于当前时间")
+                                else {
+                                    sendAt = picked.timeInMillis
+                                    timeLabel.text =
+                                        "将于" +
+                                            java.text
+                                                .SimpleDateFormat(
+                                                    "MM/dd HH:mm",
+                                                    java.util.Locale.CHINA,
+                                                )
+                                                .format(picked.time) +
+                                            "发送"
+                                    timing.visibility = View.VISIBLE
+                                    send.contentDescription = "定时发送"
+                                }
+                            },
+                            initial.get(java.util.Calendar.HOUR_OF_DAY),
+                            initial.get(java.util.Calendar.MINUTE),
+                            true,
+                        )
+                        .show()
+                },
+                initial.get(java.util.Calendar.YEAR),
+                initial.get(java.util.Calendar.MONTH),
+                initial.get(java.util.Calendar.DAY_OF_MONTH),
+            )
+            .apply {
+                datePicker.minDate = System.currentTimeMillis()
+                setTitle("定时发送")
+            }
+            .show()
+    }
+    timeLabel.setOnClickListener { chooseTime() }
+    send.setOnLongClickListener {
+        chooseTime()
+        true
+    }
     fun persist(sendNow: Boolean, exit: Boolean) {
         if (saving || (!dirty && !sendNow && !exit)) return
+        val due = if (sendNow) sendAt else 0L
+        if (due != 0L && due <= System.currentTimeMillis()) return tip("定时发送时间需晚于当前时间")
         val values = fields.map { it.text.toString().trim().trimEnd(',') }
         val mail =
             Letter(
@@ -311,12 +399,20 @@ fun MailActivity.compose(
                 val id =
                     store.save(
                         account.id,
-                        if (sendNow) "queue" else "draft",
+                        if (due != 0L) "scheduled" else if (sendNow) "queue" else "draft",
                         mail,
                         Wire.compose(mail),
                         replace = draftId,
+                        sendAt = due,
                     )
-                if (sendNow) {
+                if (due != 0L) {
+                    try {
+                        SyncJob.scheduleDelayed(this, store, account.id)
+                    } catch (e: Exception) {
+                        store.cancelDelayed(account.id, id)
+                        throw e
+                    }
+                } else if (sendNow) {
                     if (origin != null) store.flags(origin.id, flag, true)
                     SyncJob.schedule(this, account, true)
                 }
@@ -330,12 +426,12 @@ fun MailActivity.compose(
             if (root === screen && (exit || sendNow)) {
                 autosave = null
                 inbox()
-                tip(if (sendNow) "已加入发件箱" else "草稿已保存")
+                tip(if (due != 0L) "定时邮件已保存" else if (sendNow) "已加入发件箱" else "草稿已保存")
             }
         }
     }
     send.setOnClickListener { persist(true, true) }
-    save.setOnClickListener { persist(false, true) }
+    bar.addRightView(symbol(MailSymbol.COLLAPSE, "保存草稿并折叠邮件") { persist(false, true) })
     autosave = { persist(false, false) }
     if (
         draft == 0L &&

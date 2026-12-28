@@ -25,22 +25,31 @@ function theme_mail(){
  [[ $now == *"ThemeInfo{$1 "* || $now == *"id=$1 "* ]]
 }
 function cleanup_mail(){
+ local result=$? cleanup=''
  set +e
- if [[ $fixture == 1 ]];then shell_mail "am instrument -w -e mode cleanup $A.tests/.Runner";fi
- if [[ $test_added == 1 ]];then tadb uninstall "$A.tests";fi
+ echo "checks exit=$result"
+ if [[ $fixture == 1 ]];then
+   cleanup=$(shell_mail "am instrument -w -e mode cleanup $A.tests/.Runner") || result=1
+   echo "$cleanup"
+   [[ $cleanup == *result=PASS* ]] || result=1
+ fi
+ if [[ $test_added == 1 ]];then tadb uninstall "$A.tests" || result=1;fi
  if [[ $restore == 1 ]];then
-   "$P" --apk-update "$OUT/previous.apk";sleep 7
+   "$P" --apk-update "$OUT/previous.apk" || result=1;sleep 7
    if [[ $original != org.smartiscan.default ]];then theme_mail org.smartiscan.default;fi
-   theme_mail "$original"
+   theme_mail "$original" || result=1
    local base
    base=$(shell_mail 'pm path org.smartiscan.theme.a11.common'|sed -n 's/^package://p'|head -1)
    if [[ $(shell_mail "sha256sum $base"|cut -d' ' -f1) == $(remote "sha256sum $OUT/previous.apk"|cut -d' ' -f1) ]];then echo "theme restored";else echo "theme restore failed";exit 1;fi
  fi
- shell_mail 'input keyevent HOME'
+ shell_mail 'input keyevent HOME' || result=1
+ echo "cleanup exit=$result"
+ exit "$result"
 }
 restore=0;fixture=0;test_added=0
 trap cleanup_mail EXIT
 shell_mail 'wm size; wm density; getprop ro.product.name'
+if shell_mail 'dumpsys account' | grep -E 'Account \{.*type=org[.]smartiscan[.]email\}' >/dev/null;then echo 'mail account already exists';exit 1;fi
 shell_mail 'wm size' | grep -q '1080x2280'
 for app in "$A" org.smartiscan.search;do if shell_mail "pm path $app" | grep -q '^package:/data/';then echo "update shadows $app";exit 1;fi;done
 previous=$(shell_mail 'pm path org.smartiscan.theme.a11.common' | sed -n 's/^package://p' | head -1)
@@ -81,6 +90,6 @@ if shell_mail "pm path $A.tests"|grep -q package;then echo "existing test APK, s
 test_added=1
 "$P" --test-apk "$test_path"
 fixture=1
-status=0;remote "cd $OUT; bash $W/exercise.sh" | tee /tmp/p412/exercise.log || status=1
+status=0;remote "cd $OUT; bash $TOP/packages/apps/SmartiscanEmail/tests/exercise.sh" | tee /tmp/p412/exercise.log || status=1
 for log in crash events all;do shell_mail "logcat -b $log -d -T '$start' | grep -Ei 'FATAL EXCEPTION|am_anr|avc: *denied.*smartiscan|smartiscan.*avc: *denied' || true" | tee /tmp/p412/$log.txt | wc -l; if [[ -s /tmp/p412/$log.txt ]];then status=1;fi; done
 exit "$status"
