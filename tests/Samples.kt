@@ -13,7 +13,7 @@ import java.io.File
 private val examples =
     mapOf(
         "sample.eml" to
-            "From: sample@example.invalid\r\nTo: p412@example.invalid\r\nSubject: EML fixture\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n本地邮件正文",
+            "From: sample@example.invalid, author@example.invalid\r\nSender: sample@example.invalid\r\nTo: p412@example.invalid, other@example.invalid\r\nSubject: EML fixture\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n本地邮件正文",
         "notes.txt" to "第二个附件",
     )
 

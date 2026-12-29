@@ -7,7 +7,7 @@ import android.view.View
 import android.widget.RelativeLayout
 
 internal fun MailActivity.divider() =
-    append(View(this).apply { setBackgroundColor(0xfff1f1f1.toInt()) }, 3, 0)
+    View(this).apply { setBackgroundColor(0xfff1f1f1.toInt()) }.also { append(it, 3, 0) }
 
 internal enum class MailSymbol {
     EDIT,
@@ -38,7 +38,28 @@ internal fun MailActivity.symbol(symbol: MailSymbol, description: String, click:
             setOnClickListener { click() }
         }
 
+        private var themed = false
+
+        init {
+            val key =
+                when (symbol) {
+                    MailSymbol.PLUS -> "bubble_add"
+                    MailSymbol.SEND -> "light_send"
+                    MailSymbol.TASK -> "calendar"
+                    MailSymbol.TOOLS -> "boom"
+                    MailSymbol.COLLAPSE -> "minimize"
+                    else -> null
+                }
+            if (key != null)
+                bindWhileAttached(this) {
+                    background = theme.getDrawable("app.email." + key)
+                    themed = background != null
+                    invalidate()
+                }
+        }
+
         override fun onDraw(canvas: Canvas) {
+            if (themed) return
             canvas.save()
             canvas.translate(width / 2f, height / 2f)
             val unit = px(90) / 90f
@@ -114,3 +135,5 @@ internal fun MailActivity.symbol(symbol: MailSymbol, description: String, click:
             canvas.restore()
         }
     }
+
+internal fun MailActivity.boomButton() = symbol(MailSymbol.TOOLS, "大爆炸") { tip("未安装大爆炸") }

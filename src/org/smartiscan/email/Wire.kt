@@ -164,3 +164,16 @@ object Wire {
         return out.toByteArray().also { require(it.size <= MAX_RAW) }
     }
 }
+
+internal fun senderHeader(name: String, address: String): String {
+    val clean = single(name).trim()
+    if (clean.isEmpty()) return address
+    // Split between Unicode code points. Each encoded word fits in 75 ASCII characters.
+    val bytes = clean.codePoints().limit(90).toArray()
+    val encoded =
+        bytes.toList().chunked(10).joinToString(" ") { part ->
+            val text = String(part.toIntArray(), 0, part.size)
+            "=?UTF-8?B?" + java.util.Base64.getEncoder().encodeToString(text.toByteArray()) + "?="
+        }
+    return encoded + " <" + address + ">"
+}

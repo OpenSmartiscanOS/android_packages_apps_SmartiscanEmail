@@ -106,11 +106,12 @@ fun MailActivity.compose(
     }
     column.setBackgroundColor(-1)
     val screen = root
-    val account = user
+    var account = user
     val fields = mutableListOf<TextField>()
     val files = m.files.toMutableList()
     var dirty = false
     var saving = false
+    var pendingExit = false
     var draftId = draft
     val mid = m.mid.ifBlank { "<" + UUID.randomUUID() + "@smartiscan.local>" }
     fun address(label: String, initial: String): LinearLayout {
@@ -195,13 +196,15 @@ fun MailActivity.compose(
         return group
     }
     address("收件人", m.to)
+    divider()
     val cc = address("抄送", m.cc)
+    val ccLine = divider()
     val bcc = address("密送", bccValue)
+    val bccLine = divider()
     if (m.cc.isBlank() && bccValue.isBlank()) {
         cc.visibility = View.GONE
         bcc.visibility = View.GONE
     }
-    divider()
     val summary = horizontal()
     summary.setPadding(px(40), px(13), px(15), 0)
     val from =
@@ -211,6 +214,12 @@ fun MailActivity.compose(
         }
     summary.addView(from, LinearLayout.LayoutParams(0, -1, 1f))
     fun updateSummary() {
+        ccLine.visibility = cc.visibility
+        bccLine.visibility = bcc.visibility
+        summary.layoutParams?.let {
+            it.height = px(if (cc.visibility == View.VISIBLE) 125 else 117)
+            summary.layoutParams = it
+        }
         from.text = (if (cc.visibility == View.GONE) "抄送/密送，" else "") + "发件人: " + account.address
     }
     updateSummary()
@@ -221,7 +230,29 @@ fun MailActivity.compose(
     }
     summary.addView(symbol(MailSymbol.DOWN, "详情", ::toggleCopy), px(90), px(90))
     summary.setOnClickListener { toggleCopy() }
-    append(summary, 117, 0)
+    var signatureChanged = false
+    var replaceSignature: ((String, String) -> Unit)? = null
+    if (users.size > 1 && draft == 0L && origin == null) {
+        summary.addView(
+            icon("ic_change_account", "切换发件人") {
+                choose("发件人", users.map { it.address }) { index ->
+                    val next = users[index]
+                    if (account.id != next.id) {
+                        if (draftId != 0L || saving) tip("已保存的草稿请在原账户编辑")
+                        else {
+                            replaceSignature?.invoke(account.signature, next.signature)
+                            account = next
+                            dirty = true
+                            updateSummary()
+                        }
+                    }
+                }
+            },
+            px(90),
+            px(125),
+        )
+    }
+    append(summary, if (cc.visibility == View.VISIBLE) 125 else 117, 0)
     divider()
     val subjectRow = horizontal()
     subjectRow.setPadding(px(40), 0, px(15), 0)
@@ -261,7 +292,18 @@ fun MailActivity.compose(
         m.plain +
             if (draft == 0L && account.signature.isNotEmpty()) "\n\n" + account.signature else ""
     )
-    body.changed { dirty = true }
+    replaceSignature = { old, new ->
+        if (!signatureChanged) {
+            val before = body.text.toString()
+            val prefix = if (old.isEmpty()) before else before.removeSuffix("\n\n" + old)
+            body.setText(prefix + if (new.isEmpty()) "" else "\n\n" + new)
+            signatureChanged = false
+        }
+    }
+    body.changed {
+        dirty = true
+        signatureChanged = true
+    }
     append(body, -2, 0)
     subjectRow.addView(
         icon("ic_add_attachment", "添加附件") {
@@ -283,88 +325,62 @@ fun MailActivity.compose(
     )
     val send = symbol(MailSymbol.SEND, "发送") {}
     bar.addRightView(send)
-    bar.addRightView(
-        symbol(MailSymbol.TOOLS, "插入快速回复") {
+    bar.addRightView(boomButton())
+    body.setOnCreateContextMenuListener { menu, _, _ ->
+        menu.add("插入快速回复").setOnMenuItemClickListener {
             templates { body.text?.insert(body.selectionStart.coerceAtLeast(0), it) }
+            true
         }
-    )
+    }
     var sendAt = 0L
-    val timing = horizontal()
+    val timing = FrameLayout(this)
     timing.visibility = View.GONE
-    root.addView(timing, -1, px(120))
-    val timeLabel = label("").apply { gravity = Gravity.CENTER }
-    timing.addView(timeLabel, LinearLayout.LayoutParams(0, -1, 1f))
-    val clear = label("取消定时").apply { gravity = Gravity.CENTER }
-    timing.addView(clear, px(200), -1)
-    clear.setOnClickListener {
-        sendAt = 0
-        timing.visibility = View.GONE
-        send.contentDescription = "发送"
+    root.addView(timing, -1, px(155))
+    val timeLabel = label("", 37.5f, 0x9a000000.toInt()).apply { gravity = Gravity.CENTER }
+    timing.addView(timeLabel, FrameLayout.LayoutParams(-1, px(120), Gravity.BOTTOM))
+    val clear =
+        label("×", 52f).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "取消定时"
+        }
+    timing.addView(clear, FrameLayout.LayoutParams(px(120), px(120), Gravity.BOTTOM or Gravity.END))
+    bind {
+        if (sendAt != 0L) send.background = theme.getDrawable("app.email.timer") ?: send.background
     }
     fun chooseTime() {
-        val initial =
-            java.util.Calendar.getInstance().apply {
-                if (sendAt != 0L) timeInMillis = sendAt else add(java.util.Calendar.HOUR, 1)
-            }
-        android.app
-            .DatePickerDialog(
-                this,
-                { _, year, month, day ->
-                    android.app
-                        .TimePickerDialog(
-                            this,
-                            { _, hour, minute ->
-                                val picked =
-                                    java.util.Calendar.getInstance().apply {
-                                        clear()
-                                        set(year, month, day, hour, minute)
-                                    }
-                                if (picked.timeInMillis <= System.currentTimeMillis())
-                                    tip("定时发送时间需晚于当前时间")
-                                else {
-                                    sendAt = picked.timeInMillis
-                                    timeLabel.text =
-                                        "将于" +
-                                            java.text
-                                                .SimpleDateFormat(
-                                                    "MM/dd HH:mm",
-                                                    java.util.Locale.CHINA,
-                                                )
-                                                .format(picked.time) +
-                                            "发送"
-                                    timing.visibility = View.VISIBLE
-                                    send.contentDescription = "定时发送"
-                                }
-                            },
-                            initial.get(java.util.Calendar.HOUR_OF_DAY),
-                            initial.get(java.util.Calendar.MINUTE),
-                            true,
-                        )
-                        .show()
-                },
-                initial.get(java.util.Calendar.YEAR),
-                initial.get(java.util.Calendar.MONTH),
-                initial.get(java.util.Calendar.DAY_OF_MONTH),
-            )
-            .apply {
-                datePicker.minDate = System.currentTimeMillis()
-                setTitle("定时发送")
-            }
-            .show()
+        delayPicker(sendAt) { picked ->
+            sendAt = picked
+            timeLabel.text =
+                "将于" +
+                    java.text
+                        .SimpleDateFormat("MM/dd HH:mm", java.util.Locale.CHINA)
+                        .format(java.util.Date(picked)) +
+                    "发送"
+            timing.visibility = View.VISIBLE
+            send.contentDescription = "定时发送"
+            send.background = theme.getDrawable("app.email.timer") ?: send.background
+        }
+    }
+    clear.setOnClickListener {
+        sendAt = 0L
+        timing.visibility = View.GONE
+        send.contentDescription = "发送"
+        send.background = theme.getDrawable("app.email.light_send")
     }
     timeLabel.setOnClickListener { chooseTime() }
-    send.setOnLongClickListener {
-        chooseTime()
-        true
-    }
+    delayTrigger(send, ::chooseTime)
     fun persist(sendNow: Boolean, exit: Boolean) {
-        if (saving || (!dirty && !sendNow && !exit)) return
+        if (saving) {
+            if (exit && !sendNow) pendingExit = true
+            return
+        }
+        if (!dirty && !sendNow && !exit) return
         val due = if (sendNow) sendAt else 0L
         if (due != 0L && due <= System.currentTimeMillis()) return tip("定时发送时间需晚于当前时间")
         val values = fields.map { it.text.toString().trim().trimEnd(',') }
         val mail =
             Letter(
-                account.address,
+                senderHeader(account.name, account.address),
                 values[0],
                 values[1],
                 subject.text.toString(),
@@ -391,6 +407,7 @@ fun MailActivity.compose(
         work(
             fail = {
                 saving = false
+                pendingExit = false
                 dirty = true
                 send.isEnabled = true
                 tip("无法保存，请检查邮件大小和收件人")
@@ -422,8 +439,13 @@ fun MailActivity.compose(
             saving = false
             send.isEnabled = true
             draftId = id
-            if (dirty && !sendNow) persist(false, false)
-            if (root === screen && (exit || sendNow)) {
+            val close = exit || pendingExit
+            pendingExit = false
+            if (dirty && !sendNow) {
+                persist(false, close)
+                return@work
+            }
+            if (root === screen && (close || sendNow)) {
                 autosave = null
                 inbox()
                 tip(if (due != 0L) "定时邮件已保存" else if (sendNow) "已加入发件箱" else "草稿已保存")
@@ -442,6 +464,7 @@ fun MailActivity.compose(
     )
         dirty = true
     val pendingSave = Runnable { if (root === screen) autosave?.invoke() }
+    if (dirty) body.postDelayed(pendingSave, 2500)
     (fields + subject + body).forEach { input ->
         input.changed {
             body.removeCallbacks(pendingSave)

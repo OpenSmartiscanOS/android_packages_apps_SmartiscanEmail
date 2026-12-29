@@ -437,3 +437,177 @@ required = false
 owner = "org.smartiscan.email"
 [key.size_px1080]
 port = [90.00, 90.83]
+
+[[key]]
+key = "app.email.editor_top"
+type = "ninepatch"
+scale = "width"
+states = ['normal']
+ninepatch_padding = true
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 110]
+
+[[key]]
+key = "app.email.editor_middle"
+type = "ninepatch"
+scale = "width"
+states = ['normal']
+ninepatch_padding = true
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 110]
+
+[[key]]
+key = "app.email.editor_bottom"
+type = "ninepatch"
+scale = "width"
+states = ['normal']
+ninepatch_padding = true
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 111.67]
+
+[[key]]
+key = "app.email.editor_single"
+type = "ninepatch"
+scale = "width"
+states = ['normal']
+ninepatch_padding = true
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 113.33]
+
+[[key]]
+key = "app.email.ic_contact_empty"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [300, 300]
+
+[[key]]
+key = "app.email.light_send"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed', 'disabled']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 90]
+
+[[key]]
+key = "app.email.minimize"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed', 'disabled']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 90]
+
+[[key]]
+key = "app.email.calendar"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed', 'disabled']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 90]
+
+[[key]]
+key = "app.email.light_delete"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed', 'disabled']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 90]
+
+[[key]]
+key = "app.email.boom"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed', 'disabled']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90.83, 90.83]
+
+[[key]]
+key = "app.email.timer"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 90]
+
+[[key]]
+key = "app.email.timer_long"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 217.5]
+
+[[key]]
+key = "app.email.bubble_add"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 90]
+
+[[key]]
+key = "app.email.ic_change_account"
+type = "bitmap"
+scale = "width"
+states = ['normal']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [89.17, 125]
+
+[[key]]
+key = "app.email.ic_mute"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [120, 120]
+
+[[key]]
+key = "app.email.ic_unmute"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [90, 90]
+
+[[key]]
+key = "app.email.ic_reply"
+type = "bitmap"
+scale = "width"
+states = ['normal', 'pressed']
+required = false
+owner = "org.smartiscan.email"
+[key.size_px1080]
+port = [100, 100]

@@ -47,6 +47,8 @@ data class User(
     val notify: Boolean,
     val badges: Boolean,
     val boxes: List<String>,
+    val name: String,
+    val markExternal: Boolean,
 )
 
 data class Row(
@@ -150,40 +152,65 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
 
     fun users() =
         db.rawQuery(
-                "SELECT id,address,note,interval,signature,notify,badges,boxes FROM users ORDER BY id",
+                "SELECT id,address,note,interval,signature,notify,badges,boxes,config FROM users ORDER BY id",
                 null,
             )
             .use { c ->
                 buildList {
-                    while (c.moveToNext()) add(
-                        User(
-                            c.getLong(0),
-                            c.getString(1),
-                            c.getString(2),
-                            c.getInt(3),
-                            c.getString(4),
-                            c.getInt(5) != 0,
-                            c.getInt(6) != 0,
-                            c.getString(7).lines().filter { it.isNotBlank() },
+                    while (c.moveToNext()) {
+                        // Offline search fixtures can have no transport configuration.
+                        val display =
+                            try {
+                                JSONObject(c.getString(8) ?: "{}")
+                            } catch (_: org.json.JSONException) {
+                                JSONObject()
+                            }
+                        add(
+                            User(
+                                c.getLong(0),
+                                c.getString(1),
+                                c.getString(2),
+                                c.getInt(3),
+                                c.getString(4),
+                                c.getInt(5) != 0,
+                                c.getInt(6) != 0,
+                                c.getString(7).lines().filter { it.isNotBlank() },
+                                display.optString("name"),
+                                display.optBoolean("markExternal"),
+                            )
                         )
-                    )
+                    }
                 }
             }
 
+    private fun config(p: Profile) =
+        JSONObject()
+            .put("incoming", p.incoming.host)
+            .put("inPort", p.incoming.port)
+            .put("startIn", p.incoming.upgrade)
+            .put("outgoing", p.outgoing.host)
+            .put("outPort", p.outgoing.port)
+            .put("startOut", p.outgoing.upgrade)
+            .put("pop", p.pop)
+            .put("oauth", p.oauth)
+            .put("name", p.name)
+            .put("login", p.login)
+            .put("prefix", p.prefix)
+
+    @Synchronized
+    fun updateServer(id: Long, p: Profile) {
+        val user = users().first { it.id == id && it.address == p.address }
+        val v =
+            ContentValues().apply {
+                put("config", config(p).put("markExternal", user.markExternal).toString())
+                put("secret", Vault.seal(p.address, p.secret))
+                put("anchor", p.anchor)
+            }
+        check(db.update("users", v, "id=?", byId(id)) == 1)
+    }
+
     fun register(p: Profile): Long {
-        val json =
-            JSONObject()
-                .put("incoming", p.incoming.host)
-                .put("inPort", p.incoming.port)
-                .put("startIn", p.incoming.upgrade)
-                .put("outgoing", p.outgoing.host)
-                .put("outPort", p.outgoing.port)
-                .put("startOut", p.outgoing.upgrade)
-                .put("pop", p.pop)
-                .put("oauth", p.oauth)
-                .put("name", p.name)
-                .put("login", p.login)
-                .put("prefix", p.prefix)
+        val json = config(p)
         val am = AccountManager.get(ctx)
         val a = Account(p.address, TYPE)
         require(am.addAccountExplicitly(a, null, null))
@@ -242,6 +269,25 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
                 )
             }
 
+    fun identity(id: Long, name: String, note: String, signature: String, markExternal: Boolean) {
+        db.beginTransaction()
+        try {
+            val config =
+                db.rawQuery("SELECT config FROM users WHERE id=?", byId(id)).use { c ->
+                    check(c.moveToFirst())
+                    JSONObject(c.getString(0))
+                }
+            config.put("name", single(name)).put("markExternal", markExternal)
+            db.execSQL(
+                "UPDATE users SET config=?,note=?,signature=? WHERE id=?",
+                arrayOf<Any>(config.toString(), single(note), signature, id),
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun option(id: Long, key: String, v: Any) {
         require(
             key in setOf("notify", "badges", "interval", "signature", "boxes", "note", "secret")
@@ -279,16 +325,22 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
 
     fun remove(u: User) {
         AccountManager.get(ctx).removeAccountExplicitly(Account(u.address, TYPE))
-        ctx.getSystemService(NotificationManager::class.java)?.cancel(u.id.toInt())
+        ctx.getSystemService(NotificationManager::class.java)?.apply {
+            cancel(u.id.toInt())
+            for (badges in listOf(true, false)) deleteNotificationChannel(
+                "mail." + u.id + "." + badges
+            )
+        }
         ctx.getSystemService(android.app.job.JobScheduler::class.java)
             ?.cancel(410000 + u.id.toInt())
         SyncJob.cancelDelayed(ctx, u.id)
+        SyncJob.outbox(ctx).cancel(u.id.toInt())
         db.delete("users", "id=?", byId(u.id))
         dir(u.id).deleteRecursively()
         changed()
     }
 
-    fun rows(a: Long, box: String, q: String = ""): List<Row> {
+    fun rows(a: Long, box: String, q: String = "", messageId: Long? = null): List<Row> {
         val where =
             when (box) {
                 "unread" -> "folder='INBOX' AND flags&1=0"
@@ -300,10 +352,14 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
             }
         val args = mutableListOf(a.toString())
         if (where == "folder=?") args += box
+        if (messageId != null) args += messageId.toString()
         args += q.take(200)
         return db.rawQuery(
                 "SELECT id,account,sender,title,snippet,date,flags,folder,attached,mid,parent FROM messages WHERE account=? AND " +
                     where +
+                    (if (messageId == null) ""
+                    else
+                        " AND id=? AND folder NOT IN ('blocked','trash','draft','queue','scheduled')") +
                     " AND instr(lower(title||sender||snippet),lower(?))>0 ORDER BY id DESC LIMIT 500",
                 args.toTypedArray(),
             )
@@ -448,6 +504,29 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
         changed()
     }
 
+    // Local conversation preference. Never upload a mute change as an IMAP flag edit.
+    @Synchronized
+    fun mute(account: Long, ids: List<Long>, muted: Boolean) {
+        db.beginTransaction()
+        try {
+            for (id in ids) db.execSQL(
+                "UPDATE messages SET flags=(flags&~16)|? WHERE id=? AND account=?",
+                arrayOf(if (muted) 16 else 0, id, account),
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun mutedParent(account: Long, parent: String): Boolean =
+        parent.isNotBlank() &&
+            db.rawQuery(
+                    "SELECT 1 FROM messages WHERE account=? AND mid=? AND flags&16!=0 LIMIT 1",
+                    arrayOf(account.toString(), parent),
+                )
+                .use { it.moveToFirst() }
+
     fun flags(id: Long, mask: Int, set: Boolean) {
         db.execSQL(
             if (set) "UPDATE messages SET flags=flags|?,revision=revision+1 WHERE id=?"
@@ -501,25 +580,33 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
     }
 
     @Synchronized
+    fun sendQueue(id: Long) {
+        drain(id, OAuth.active(this, id, profile(id)))
+    }
+
+    private fun drain(id: Long, p: Profile) {
+        val outgoing =
+            db.rawQuery(
+                    "SELECT id FROM messages WHERE account=? AND folder='queue' AND source='queue' AND sender=? ORDER BY id LIMIT 20",
+                    arrayOf(id.toString(), p.address),
+                )
+                .use { c -> buildList<Long> { while (c.moveToNext()) add(c.getLong(0)) } }
+        for (message in outgoing) deliver(p, message)
+        if (outgoing.size == 20) SyncJob.schedule(ctx, users().first { it.id == id }, true)
+    }
+
+    @Synchronized
     fun sync(id: Long, folder: String = INBOX) {
         require(remoteMailbox(folder))
         val u = users().first { it.id == id }
         val p = OAuth.active(this, id, profile(id))
-        var sendFailure: Exception? = null
-        val outgoing =
-            db.rawQuery(
-                    "SELECT id FROM messages WHERE account=? AND folder='queue' AND source='queue' AND sender=? ORDER BY id LIMIT 20",
-                    arrayOf(id.toString(), u.address),
-                )
-                .use { c -> buildList<Long> { while (c.moveToNext()) add(c.getLong(0)) } }
-        for (message in outgoing) {
+        val sendFailure =
             try {
-                deliver(p, message)
+                drain(id, p)
+                null
             } catch (e: Exception) {
-                sendFailure = e
-                break
+                e
             }
-        }
 
         val versions = mutableMapOf<Long, Long>()
         val changes =
@@ -554,9 +641,11 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "mail.
                     } catch (_: IllegalArgumentException) {
                         return@pull
                     }
-                save(id, folder, m, data, uid, flags)
+                val muted = mutedParent(id, m.parent)
+                save(id, folder, m, data, uid, if (muted) flags or 16 else flags)
                 if (
-                    flags and 1 == 0 &&
+                    !muted &&
+                        flags and 1 == 0 &&
                         m.from.substringAfterLast('<').substringBefore('>').trim().lowercase() !in
                             values(id, "blocked")
                 )

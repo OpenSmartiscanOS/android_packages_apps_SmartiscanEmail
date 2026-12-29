@@ -15,6 +15,7 @@ internal fun mailDate(
     full: Boolean = false,
     zone: ZoneId = ZoneId.systemDefault(),
     today: LocalDate = LocalDate.now(zone),
+    use24Hour: Boolean = true,
 ): String {
     val date =
         try {
@@ -27,6 +28,9 @@ internal fun mailDate(
             return single(raw).take(if (full) 80 else 16)
         }
     return when {
+        date.toLocalDate() == today && !use24Hour ->
+            (if (full) "今天" else "") +
+                DateTimeFormatter.ofPattern("ah:mm", Locale.CHINA).format(date)
         full -> longDate.format(date)
         date.toLocalDate() == today -> clock.format(date)
         else -> monthDay.format(date)
@@ -51,4 +55,9 @@ internal fun messageSnippet(mail: Letter): String {
             .replace("&gt;", ">")
             .replace("&amp;", "&")
     return preview.ifBlank { mail.plain.take(4096) }.replace(Regex("\\s+"), " ").trim().take(240)
+}
+
+internal fun externalDomain(value: String, own: String): Boolean {
+    val addr = value.substringAfterLast('<').substringBefore('>').trim()
+    return '@' in addr && !addr.substringAfterLast('@').equals(own.substringAfterLast('@'), true)
 }

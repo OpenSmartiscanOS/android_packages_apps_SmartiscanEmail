@@ -70,19 +70,20 @@ private fun MailActivity.basics(key: String, title: String) {
         e.isSaveEnabled = false
         e.filters = arrayOf(InputFilter.LengthFilter(254))
         embedded(e)
-        val keyName =
+        editorStyle(
+            line,
             when (i) {
                 0 -> "top"
                 3 -> "bottom"
-                else -> "mid"
-            }
-        bind {
-            line.background = theme.getDrawable("widget.list.bg." + keyName)
-            if (line.background == null) line.setBackgroundColor(-1)
-            line.setPadding(px(45), 0, px(15), if (i == 3) px(2) else 0)
-        }
+                else -> "middle"
+            },
+        )
+        e.imeOptions =
+            if (i == 3) android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            else android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
         line.addView(label(label, 30f, 0xff999999.toInt()), px(120), -1)
-        line.addView(e, LinearLayout.LayoutParams(0, -1, 1f))
+        line.addView(e, LinearLayout.LayoutParams(0, px(52), 1f))
+        if (i != 1) clearButton(line, e)
         if (i == 0)
             e.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         if (i == 1) {
@@ -98,17 +99,22 @@ private fun MailActivity.basics(key: String, title: String) {
                 )
             }
             bind { render() }
-            toggle.setOnClickListener {
+            val eye = FrameLayout(this)
+            eye.contentDescription = "显示密码"
+            toggle.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            eye.addView(toggle, FrameLayout.LayoutParams(px(80), px(80), Gravity.CENTER))
+            eye.setOnClickListener {
                 shown = !shown
                 e.transformationMethod =
                     if (shown) null
                     else android.text.method.PasswordTransformationMethod.getInstance()
                 e.setSelection(e.length())
                 render()
+                eye.contentDescription = toggle.contentDescription
             }
-            line.addView(toggle, px(80), px(80))
-            toggle.scaleX = 1.75f
-            toggle.scaleY = 1.75f
+            line.addView(eye, px(80), px(52))
+            toggle.scaleX = 1.8f
+            toggle.scaleY = 1.8f
             toggle.translationY = px(3).toFloat()
         }
         append(line, if (i == 3) 112 else 110, 30, if (i == 0) 35 else 0)
@@ -119,6 +125,20 @@ private fun MailActivity.basics(key: String, title: String) {
     val name = entry("姓名", 2)
     val note = entry("备注", 3)
     if (key != "other") note.setText(title)
+    val focus = email.onFocusChangeListener
+    email.setOnFocusChangeListener { _, focused ->
+        focus?.onFocusChange(email, focused)
+        if (!focused) {
+            val value = email.text.toString().trim()
+            if (name.length() == 0) name.setText(value.substringBefore('@'))
+            if (note.length() == 0)
+                note.setText(
+                    value.substringAfter('@', "").substringBefore('.').replaceFirstChar {
+                        it.uppercaseChar()
+                    }
+                )
+        }
+    }
     val suffix =
         when (key) {
             "google" -> "gmail.com"
@@ -208,9 +228,15 @@ private fun MailActivity.types(p: Profile, key: String, title: String) {
     )
 }
 
-private fun MailActivity.servers(p: Profile, key: String, title: String, pop: Boolean) {
-    page("服务器与密码") { types(p, key, title) }
-    var anchor: ByteArray? = null
+internal fun MailActivity.servers(
+    p: Profile,
+    key: String,
+    title: String,
+    pop: Boolean,
+    existing: Long = 0,
+) {
+    page("服务器与密码") { if (existing == 0L) types(p, key, title) else accountSettings() }
+    var anchor: ByteArray? = p.anchor
     fun section(text: String) {
         append(label(text, 33.75f, 0xff888888.toInt()), 46, 75, 38)
     }
@@ -225,12 +251,9 @@ private fun MailActivity.servers(p: Profile, key: String, title: String, pop: Bo
         e.setText(initial)
         if (secret)
             e.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        bind {
-            box.background = theme.getDrawable("widget.list.bg." + pos)
-            if (box.background == null) box.setBackgroundColor(-1)
-            box.setPadding(px(45), 0, px(15), 0)
-        }
-        box.addView(e, -1, -1)
+        editorStyle(box, pos)
+        box.addView(e, LinearLayout.LayoutParams(0, px(52), 1f))
+        if (!secret) clearButton(box, e)
         append(
             box,
             when (pos) {
@@ -246,12 +269,18 @@ private fun MailActivity.servers(p: Profile, key: String, title: String, pop: Bo
     section("邮箱")
     val address = entry("邮箱", p.address, "single")
     section("接收服务器用户名与密码")
-    val username = entry("用户名", p.address, "top")
-    val password = entry("密码", p.secret, "bottom", true)
+    address.isEnabled = existing == 0L
+    val username = entry("用户名", p.login, "top")
+    val password = entry("密码", if (existing == 0L) p.secret else "", "bottom", true)
     section("接收服务器与端口")
     val incoming =
-        entry("接收服务器", if (pop) "pop." + p.address.substringAfter('@') else p.incoming.host, "top")
-    val port = entry("端口", if (pop) "995" else p.incoming.port.toString(), "bottom")
+        entry(
+            "接收服务器",
+            if (pop && existing == 0L) "pop." + p.address.substringAfter('@') else p.incoming.host,
+            "top",
+        )
+    val port =
+        entry("端口", if (pop && existing == 0L) "995" else p.incoming.port.toString(), "bottom")
     fun security(initial: Boolean, field: TextField, receive: Boolean): () -> Boolean {
         var upgrade = initial
         val modes = listOf("SSL/TLS", "STARTTLS")
@@ -274,13 +303,13 @@ private fun MailActivity.servers(p: Profile, key: String, title: String, pop: Bo
     section("接收服务器安全类型")
     val startIn = security(p.incoming.upgrade, port, true)
     if (!pop) section("接收服务器路径前缀")
-    val prefix = if (!pop) entry("可选", "", "single") else null
+    val prefix = if (!pop) entry("可选", p.prefix, "single") else null
     section("发送服务器与端口")
     val outgoing = entry("发送服务器", p.outgoing.host, "top")
     val smtp = entry("端口", p.outgoing.port.toString(), "bottom")
     section("发送服务器安全类型")
     val startOut = security(p.outgoing.upgrade, smtp, false)
-    val trust = row("指定服务器证书", "系统默认") {}
+    val trust = row("指定服务器证书", if (anchor == null) "系统默认" else "已指定") {}
     trust.setOnClickListener {
         pickFiles { uris ->
             work(task = { readUri(uris.first(), 65536) }) { cert ->
@@ -326,7 +355,7 @@ private fun MailActivity.servers(p: Profile, key: String, title: String, pop: Bo
             Endpoint(host.text.toString().trim(), port.text.toString().toInt(), upgrade)
         runCatching {
                 val login = username.text.toString().trim()
-                require(login.isNotEmpty())
+                require(login.isNotEmpty() && password.length() > 0)
                 verify(
                     Profile(
                         addresses(address.text.toString()).single(),
@@ -340,14 +369,15 @@ private fun MailActivity.servers(p: Profile, key: String, title: String, pop: Bo
                         p.note,
                         login,
                         prefix?.text?.toString().orEmpty(),
-                    )
+                    ),
+                    existing,
                 )
             }
             .onFailure { tip("请检查地址、用户名和端口") }
     }
 }
 
-private fun MailActivity.verify(p: Profile) {
+private fun MailActivity.verify(p: Profile, existing: Long = 0) {
     if (verifying) return
     val currentPage = root
     verifying = true
@@ -364,12 +394,17 @@ private fun MailActivity.verify(p: Profile) {
             Transport.send(active)
             Transport.pull(active, INBOX, { true }, { _, _, _ -> }, {})
             check(!isFinishing && !isDestroyed && root === currentPage)
-            val id = store.register(p)
+            val id =
+                if (existing == 0L) store.register(p)
+                else {
+                    store.updateServer(existing, p)
+                    existing
+                }
             SyncJob.schedule(this, store.users().first { it.id == id })
             id
         },
     ) { id ->
         verifying = false
-        added(id)
+        if (existing == 0L) added(id) else accountSettings()
     }
 }

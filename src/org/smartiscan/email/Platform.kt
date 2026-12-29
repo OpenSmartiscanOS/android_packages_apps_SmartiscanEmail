@@ -185,14 +185,23 @@ class SyncJob : JobService() {
             check(delayed(c).schedule(job) == JobScheduler.RESULT_SUCCESS)
         }
 
+        fun outbox(c: Context) =
+            requireNotNull(c.getSystemService(JobScheduler::class.java))
+                .forNamespace("org.smartiscan.email.outbox")
+
         fun schedule(c: Context, u: User, soon: Boolean = false) {
-            val scheduler = c.getSystemService(JobScheduler::class.java) ?: return
-            val key = 410000 + u.id.toInt()
+            val scheduler =
+                if (soon) outbox(c) else c.getSystemService(JobScheduler::class.java) ?: return
+            val key = if (soon) u.id.toInt() else 410000 + u.id.toInt()
             if (u.interval <= 0 && !soon) {
                 scheduler.cancel(key)
                 return
             }
-            val args = PersistableBundle().apply { putLong("account", u.id) }
+            val args =
+                PersistableBundle().apply {
+                    putLong("account", u.id)
+                    putBoolean("outbox", soon)
+                }
             val delay = if (soon) 1000L else TimeUnit.MINUTES.toMillis(u.interval.toLong())
             scheduler.schedule(
                 JobInfo.Builder(key, ComponentName(c, SyncJob::class.java))
@@ -210,11 +219,17 @@ class SyncJob : JobService() {
             val id = p.extras.getLong("account")
             val s = Store.get(this)
             val delayed = p.extras.getBoolean("delayed")
-            val ok = runCatching { if (delayed) s.deliverDelayed(id) else s.sync(id) }.isSuccess
+            val outgoing = p.extras.getBoolean("outbox")
+            val ok =
+                runCatching {
+                        if (outgoing) s.sendQueue(id)
+                        else if (delayed) s.deliverDelayed(id) else s.sync(id)
+                    }
+                    .isSuccess
             val u = s.users().find { it.id == id }
             mainExecutor.execute {
                 jobFinished(p, !ok && u != null)
-                if (ok && u != null) {
+                if (ok && !outgoing && u != null) {
                     if (delayed) worker.execute { runCatching { scheduleDelayed(this, s, id) } }
                     else schedule(this, u)
                 }

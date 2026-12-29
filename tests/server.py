@@ -54,6 +54,8 @@ class Session(socketserver.BaseRequestHandler):
                             if len(buf)>24000000:return
                         msg=BytesParser(policy=email.policy.default).parsebytes(buf)
                         if msg['Bcc'] or not msg['To']:send('554 invalid');continue
+                        if not (root/'refused.once').exists():
+                            (root/'refused.once').touch();send('451 temporary refusal');continue
                         with (root/'sent.txt').open('a') as log:print('accepted attachments',len(list(msg.iter_attachments())),file=log)
                         send('250 accepted')
                     elif verb==b'QUIT':break

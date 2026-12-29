@@ -22,17 +22,103 @@ class Runner : Instrumentation() {
             val store = Store.get(targetContext)
             val addr = "p412@example.invalid"
             val existing = store.users().find { it.address == addr }
-            if (args.getString("mode") == "cleanup") {
+            val second = "p412-b@example.invalid"
+            if (args.getString("mode") == "detail") {
+                stage = "search result navigation"
+                check(existing?.note == "P412 fixture" && store.users().size == 1)
+                val row =
+                    store.rows(requireNotNull(existing).id, INBOX).single {
+                        it.sender == "sender0@example.invalid"
+                    }
+                val launch =
+                    android.content
+                        .Intent(android.content.Intent.ACTION_VIEW)
+                        .setClass(targetContext, SearchResult::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra("message", row.id)
+                val screen = startActivitySync(launch) as SearchResult
+                var shown = false
+                fun hasText(v: android.view.View): Boolean {
+                    if (v is android.widget.TextView && v.text.toString() == row.title) return true
+                    return v is android.view.ViewGroup &&
+                        (0 until v.childCount).any { hasText(v.getChildAt(it)) }
+                }
+                for (attempt in 1..50) {
+                    runOnMainSync { shown = hasText(screen.window.decorView) }
+                    if (shown) break
+                    Thread.sleep(150)
+                }
+                runOnMainSync { screen.finish() }
+                check(shown)
+            } else if (args.getString("mode") == "second") {
+                require(existing?.note == "P412 fixture" && store.users().size == 1)
+                val first = store.profile(requireNotNull(existing).id)
+                require(first.incoming.host == "127.0.0.1" && first.outgoing.host == "127.0.0.1")
+                val other =
+                    store.register(
+                        Profile(
+                            second,
+                            UUID.randomUUID().toString(),
+                            first.incoming,
+                            first.outgoing,
+                            anchor = first.anchor,
+                            note = "P412 fixture B",
+                        )
+                    )
+                store.sync(other)
+                check(store.rows(other, INBOX).size == 2 && store.rows(other, "sent").isEmpty())
+            } else if (args.getString("mode") == "draft") {
+                val id = requireNotNull(existing).id
+                check(existing.note == "P412 fixture")
+                check(
+                    store.rows(id, "draft").any {
+                        it.title == "Calendar" &&
+                            Wire.parse(store.raw(it.id).first).to == "fixture@example.invalid"
+                    }
+                )
+                check(
+                    store.rows(id, "queue").isEmpty() &&
+                        store.rows(id, "scheduled").isEmpty() &&
+                        store.rows(id, "sent").size == 4
+                )
+            } else if (args.getString("mode") == "cleanup") {
                 store
                     .users()
                     .filter {
-                        it.note == "P412 fixture" &&
-                            it.address in listOf(addr, "p412-b@example.invalid")
+                        (it.note == "P412 fixture" && it.address == addr) ||
+                            (it.note == "P412 fixture B" && it.address == second)
                     }
-                    .forEach { store.remove(it) }
+                    .forEach {
+                        store.remove(it)
+                        val jobs =
+                            requireNotNull(
+                                targetContext.getSystemService(
+                                    android.app.job.JobScheduler::class.java
+                                )
+                            )
+                        check(jobs.getPendingJob(410000 + it.id.toInt()) == null)
+                        for (space in listOf("delayed", "outbox")) check(
+                            jobs
+                                .forNamespace("org.smartiscan.email." + space)
+                                .getPendingJob(it.id.toInt()) == null
+                        )
+                        check(!java.io.File(targetContext.filesDir, "messages/" + it.id).exists())
+                    }
                 check(store.users().none { it.address in listOf(addr, "p412-b@example.invalid") })
             } else {
                 require(existing == null && store.users().isEmpty())
+                stage = "offline search display without config"
+                store.db.beginTransaction()
+                try {
+                    store.db.execSQL(
+                        "INSERT INTO users(address,note,interval) VALUES(?, ?, 0)",
+                        arrayOf(addr, "P412 fixture"),
+                    )
+                    val preview = store.users().single()
+                    check(preview.name.isEmpty() && !preview.markExternal)
+                } finally {
+                    store.db.endTransaction()
+                }
                 stage = "MIME"
                 val m =
                     Letter(
@@ -117,6 +203,13 @@ class Runner : Instrumentation() {
                 check(rows.size == 2)
                 val mail = Wire.parse(store.raw(rows.last().id).first)
                 check(mail.html.isNotEmpty() && mail.files.isNotEmpty())
+                stage = "conversation mute"
+                store.mute(id, listOf(rows.last().id), true)
+                check(store.mutedParent(id, mail.mid) && !store.mutedParent(id + 1, mail.mid))
+                store.sync(id)
+                check(store.mutedParent(id, mail.mid))
+                store.mute(id, listOf(rows.last().id), false)
+                check(!store.mutedParent(id, mail.mid))
                 stage = "large attachment and folded header"
                 val longSubject = "中文 📬".repeat(35)
                 val data = ByteArray(70001) { it.toByte() }
@@ -144,6 +237,7 @@ class Runner : Instrumentation() {
                 store.listChange(id, "quick", "收到，谢谢", true)
                 check("收到，谢谢" in store.values(id, "quick"))
                 store.listChange(id, "quick", "收到，谢谢", false)
+                store.listChange(id, "quick", "测试回复内容", true)
                 stage = "scheduler"
                 val u = store.users().first { it.id == id }
                 val scheduler =
@@ -155,9 +249,46 @@ class Runner : Instrumentation() {
                 check(scheduler.getPendingJob(key)?.isPersisted == true)
                 SyncJob.schedule(targetContext, u.copy(interval = 0))
                 check(scheduler.getPendingJob(key) == null)
+                val outbox = SyncJob.outbox(targetContext)
+                SyncJob.schedule(targetContext, u, true)
+                SyncJob.schedule(targetContext, u.copy(interval = 0))
+                check(outbox.getPendingJob(id.toInt())?.isPersisted == true)
+                outbox.cancel(id.toInt())
                 stage = "draft"
                 val d = store.save(id, "draft", m, raw)
+                check(store.rows(id, "draft", messageId = d).isEmpty())
                 store.save(id, "queue", m, raw, replace = d)
+                stage = "offline outbox"
+                val offlinePort =
+                    java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use {
+                        it.localPort
+                    }
+                store.updateServer(
+                    id,
+                    Profile(
+                        addr,
+                        password,
+                        profile().incoming,
+                        Endpoint("127.0.0.1", offlinePort),
+                        anchor = trust,
+                    ),
+                )
+                try {
+                    check(
+                        runCatching { store.sendQueue(id) }.exceptionOrNull()
+                            is java.net.ConnectException
+                    )
+                    check(
+                        store.rows(id, "queue").single().id == d && store.rows(id, "sent").isEmpty()
+                    )
+                } finally {
+                    store.updateServer(id, profile())
+                }
+                stage = "temporary SMTP refusal and retry"
+                check(runCatching { store.sendQueue(id) }.isFailure)
+                check(store.rows(id, "queue").single().id == d && store.rows(id, "sent").isEmpty())
+                store.sendQueue(id)
+                check(store.rows(id, "queue").isEmpty())
                 store.sync(id)
                 check(store.rows(id, "sent").size == 1)
                 stage = "star"
@@ -219,7 +350,7 @@ class Runner : Instrumentation() {
                 check(store.rows(id, "sent").size == 4 && store.nextDelayed(id) == null)
                 check(!store.cancelDelayed(id, dueId))
                 stage = "second account"
-                val second = "p412-b@example.invalid"
+
                 val other =
                     store.register(
                         Profile(
@@ -228,7 +359,7 @@ class Runner : Instrumentation() {
                             profile().incoming,
                             profile().outgoing,
                             anchor = trust,
-                            note = "P412 fixture",
+                            note = "P412 fixture B",
                         )
                     )
                 try {

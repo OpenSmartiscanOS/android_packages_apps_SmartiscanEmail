@@ -42,29 +42,66 @@ fun MailActivity.detail(m: Letter, row: Row?) {
     column.isFocusableInTouchMode = true
     column.requestFocus()
     fun participant(name: String, value: String) {
-        val group = horizontal()
-        group.setPadding(px(40), 0, px(40), 0)
-        group.addView(label(name + ":", 33.75f, 0xffbbbbbb.toInt()), px(130), -1)
-        val chip = label(mailName(value) + "  ›", 37.5f, 0xff4876d9.toInt())
-        chip.setSingleLine()
-        chip.ellipsize = android.text.TextUtils.TruncateAt.END
-        chip.setPadding(px(25), 0, px(24), 0)
-        chip.background =
-            android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = px(38).toFloat()
-                setColor(0xffe7efff.toInt())
-                setStroke(px(2), 0xffcbdcff.toInt())
+        val people =
+            android.text.util.Rfc822Tokenizer.tokenize(value)
+                .take(100)
+                .map { it.toString() }
+                .ifEmpty { listOf(value) }
+        val extra = mutableListOf<View>()
+        var expanded = false
+        for ((index, address) in people.withIndex()) {
+            val group = horizontal()
+            group.setPadding(px(40), 0, px(40), 0)
+            group.addView(
+                label(if (index == 0) name + ":" else "", 33.75f, 0xffbbbbbb.toInt()),
+                px(130),
+                -1,
+            )
+            val external = row != null && user.markExternal && externalDomain(address, user.address)
+            val chip =
+                label(
+                    mailName(address) + "  ›",
+                    37.5f,
+                    if (external) 0xffcc542b.toInt() else 0xff4876d9.toInt(),
+                )
+            chip.maxWidth = px(if (people.size > 1) 675 else 870)
+            chip.setSingleLine()
+            chip.ellipsize = android.text.TextUtils.TruncateAt.END
+            chip.setPadding(px(25), 0, px(24), 0)
+            chip.background =
+                android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = px(38).toFloat()
+                    setColor(0xffe7efff.toInt())
+                    setStroke(px(2), 0xffcbdcff.toInt())
+                }
+            chip.contentDescription = address
+            chip.setOnClickListener {
+                org.smartiscan.ui.app.AlertDialog.Builder(this)
+                    .setTitle(name)
+                    .setMessage(address)
+                    .setPositiveButton("确定", null)
+                    .show()
             }
-        chip.contentDescription = value
-        chip.setOnClickListener {
-            org.smartiscan.ui.app.AlertDialog.Builder(this)
-                .setTitle(name)
-                .setMessage(value)
-                .setPositiveButton("确定", null)
-                .show()
+            group.addView(chip, -2, px(61))
+            if (index == 0 && people.size > 1) {
+                val more =
+                    label("+" + (people.size - 1), 33.75f, 0xff4876d9.toInt()).apply {
+                        gravity = Gravity.CENTER
+                    }
+                more.contentDescription = "展开" + name
+                more.setOnClickListener {
+                    expanded = !expanded
+                    extra.forEach { it.visibility = if (expanded) View.VISIBLE else View.GONE }
+                    more.text = if (expanded) "收起" else "+" + (people.size - 1)
+                    more.contentDescription = (if (expanded) "收起" else "展开") + name
+                }
+                group.addView(more, px(180), px(88))
+            } else if (index > 0) {
+                group.visibility = View.GONE
+                extra += group
+            }
+            append(group, 88, 0, if (index == 0 && name == "发件人") 18 else 0)
         }
-        group.addView(chip, -2, px(61))
-        append(group, 88, 0, if (name == "发件人") 18 else 0)
     }
     participant("发件人", m.from)
     participant("收件人", m.to)
@@ -80,7 +117,15 @@ fun MailActivity.detail(m: Letter, row: Row?) {
         }
     subject.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
     append(subject, -2, 0)
-    append(label(mailDate(m.date, true), 33.75f, 0xffbbbbbb.toInt()), 46, 40)
+    append(
+        label(
+            mailDate(m.date, true, use24Hour = android.text.format.DateFormat.is24HourFormat(this)),
+            33.75f,
+            0xffbbbbbb.toInt(),
+        ),
+        46,
+        40,
+    )
     append(Space(this), 8, 0)
     divider()
     val screen = root
@@ -176,20 +221,21 @@ fun MailActivity.detail(m: Letter, row: Row?) {
         px(90),
     )
     bar.addRightView(
-        icon("ic_delete", "删除") {
+        icon("light_delete", "删除") {
                 work(task = { store.move(id, "trash") }) { if (root === screen) inbox() }
             }
             .apply {
                 layoutParams = RelativeLayout.LayoutParams(px(90), px(90))
-                imageTintList = android.content.res.ColorStateList.valueOf(0xffff4848.toInt())
-                background =
-                    android.graphics.drawable
-                        .GradientDrawable()
-                        .apply {
-                            cornerRadius = px(15).toFloat()
-                            setColor(0xffffe7e7.toInt())
-                        }
-                        .let { android.graphics.drawable.InsetDrawable(it, 0, px(7), 0, px(7)) }
+                bindWhileAttached(this) {
+                    if (theme.getDrawable("app.email.light_delete") == null) {
+                        setImageDrawable(
+                            theme.getDrawable("app.email.ic_delete")
+                                ?: getDrawable(android.R.drawable.ic_menu_delete)
+                        )
+                        imageTintList =
+                            android.content.res.ColorStateList.valueOf(0xffff4848.toInt())
+                    } else imageTintList = null
+                }
             }
     )
     val tools = horizontal()
@@ -200,35 +246,7 @@ fun MailActivity.detail(m: Letter, row: Row?) {
         cell.setOnClickListener { f() }
         tools.addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
     }
-    fun reply(all: Boolean = false, forward: Boolean = false, quick: String = "") {
-        val to = if (forward) "" else m.reply.ifBlank { m.from }
-        val cc =
-            if (all)
-                runCatching {
-                        addresses(m.to + "," + m.cc)
-                            .filterNot { it.equals(user.address, true) || to.contains(it, true) }
-                            .distinct()
-                            .joinToString(", ")
-                    }
-                    .getOrDefault("")
-            else ""
-        val content =
-            if (m.plain.isNotBlank()) m.plain else m.html.replace(Regex("<[^>]{0,500}>"), "")
-        compose(
-            Letter(
-                to = to,
-                cc = cc,
-                subject = (if (forward) "转发：" else "回复：") + m.subject,
-                parent = if (forward) "" else m.mid,
-                plain =
-                    quick + "\n\n" + m.from + "：\n> " + content.take(100000).replace("\n", "\n> "),
-                files = if (forward) m.files else emptyList(),
-            ),
-            origin = row,
-            flag = if (forward) 8 else 4,
-        )
-    }
-    bar.addRightView(symbol(MailSymbol.TOOLS, "快速回复") { templates { reply(quick = it) } })
+    bar.addRightView(boomButton())
     bar.addRightView(
         symbol(MailSymbol.TASK, "添加任务") {
             val intent =
@@ -237,7 +255,14 @@ fun MailActivity.detail(m: Letter, row: Row?) {
                         android.content.Intent.ACTION_INSERT,
                         android.provider.CalendarContract.Events.CONTENT_URI,
                     )
+                    .setPackage("org.smartiscan.calendar")
                     .putExtra(android.provider.CalendarContract.Events.TITLE, m.subject)
+                    .putExtra(
+                        android.provider.CalendarContract.Events.DESCRIPTION,
+                        "发件人：\n" + m.from + "\n收件人：\n" + m.to,
+                    )
+                    .putExtra("relation_app", packageName)
+                    .putExtra("relation_id", id)
             try {
                 startActivity(intent)
             } catch (_: android.content.ActivityNotFoundException) {
@@ -248,13 +273,13 @@ fun MailActivity.detail(m: Letter, row: Row?) {
     tool("ic_tool_mark_as_unread", "标为未读") {
         work(task = { store.flags(id, 1, false) }) { if (root === screen) inbox() }
     }
-    tool("ic_tool_reply", "回复") { reply() }
-    tool("ic_tool_reply_all", "回复全部") { reply(all = true) }
-    tool("ic_tool_forward", "转发") { reply(forward = true) }
+    tool("ic_tool_reply", "回复") { respond(m, row) }
+    tool("ic_tool_reply_all", "回复全部") { respond(m, row, all = true) }
+    tool("ic_tool_forward", "转发") { respond(m, row, forward = true) }
     tool("ic_tool_more", "更多") {
         choose("更多", listOf("快速回复", "添加重要联系人", "屏蔽发件人", "标为未读")) { i ->
             when (i) {
-                0 -> templates { reply(quick = it) }
+                0 -> templates { respond(m, row, quick = it) }
                 1,
                 2 ->
                     work(
@@ -268,4 +293,37 @@ fun MailActivity.detail(m: Letter, row: Row?) {
             }
         }
     }
+}
+
+internal fun MailActivity.respond(
+    m: Letter,
+    row: Row,
+    all: Boolean = false,
+    forward: Boolean = false,
+    quick: String = "",
+) {
+    val to = if (forward) "" else m.reply.ifBlank { m.from }
+    val cc =
+        if (all)
+            runCatching {
+                    addresses(m.to + "," + m.cc)
+                        .filterNot { it.equals(user.address, true) || to.contains(it, true) }
+                        .distinct()
+                        .joinToString(", ")
+                }
+                .getOrDefault("")
+        else ""
+    val content = if (m.plain.isNotBlank()) m.plain else m.html.replace(Regex("<[^>]{0,500}>"), "")
+    compose(
+        Letter(
+            to = to,
+            cc = cc,
+            subject = (if (forward) "转发：" else "回复：") + m.subject,
+            parent = if (forward) "" else m.mid,
+            plain = quick + "\n\n" + m.from + "：\n> " + content.take(100000).replace("\n", "\n> "),
+            files = if (forward) m.files else emptyList(),
+        ),
+        origin = row,
+        flag = if (forward) 8 else 4,
+    )
 }

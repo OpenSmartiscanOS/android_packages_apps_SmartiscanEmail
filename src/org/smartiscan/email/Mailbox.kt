@@ -1,6 +1,5 @@
 package org.smartiscan.email
 
-import android.app.job.JobScheduler
 import android.view.*
 import android.widget.*
 import kotlin.math.abs
@@ -20,7 +19,7 @@ fun MailActivity.openResult(id: Long) {
                     check(c.moveToFirst())
                     val a = c.getLong(0)
                     val f = c.getString(1)
-                    store.rows(a, f).first { it.id == id }
+                    store.rows(a, f, messageId = id).single()
                 }
         }
     ) { r ->
@@ -286,9 +285,9 @@ fun MailActivity.inbox() {
         leave = close
         sheet.show()
     }
-    var exposed: View? = null
+    var exposed: SwipeRow? = null
     fun collapse() {
-        exposed?.animate()?.translationX(0f)?.setDuration(350)?.start()
+        exposed?.close()
         exposed = null
     }
     back = {
@@ -319,7 +318,19 @@ fun MailActivity.inbox() {
             fun control(key: String, desc: String, w: Int, h: Int, click: () -> Unit) {
                 val frame = FrameLayout(this)
                 frame.addView(
-                    icon(key, desc, click),
+                    icon(key, desc, click).apply {
+                        if (w == 160)
+                            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                                val nav =
+                                    v.rootWindowInsets
+                                        ?.getInsets(WindowInsets.Type.navigationBars())
+                                        ?.bottom ?: 0
+                                v.translationY =
+                                    if (nav in 1..px(60) && root.paddingBottom == 0)
+                                        -px(16).toFloat()
+                                    else 0f
+                            }
+                    },
                     FrameLayout.LayoutParams(px(w), px(h), Gravity.CENTER),
                 )
                 frame.setOnClickListener { click() }
@@ -381,7 +392,6 @@ fun MailActivity.inbox() {
                 val dy = event.rawY - start
                 if (editing) return@letGesture
                 if (atTop && dy > px(180) && dy > abs(dx)) refresh()
-                else if (initial < px(185) && dx > px(190) && dx > abs(dy)) drawer()
             }
         }
     }
@@ -410,6 +420,7 @@ fun MailActivity.inbox() {
                     repeat(16) { parent = byId[parent.parent] ?: parent }
                 parent.id
             }
+        val use24Hour = android.text.format.DateFormat.is24HourFormat(this)
         conversations.values.forEach { thread ->
             val r = thread.first()
             if (r.folder == "scheduled") scheduledIds += r.id
@@ -463,6 +474,8 @@ fun MailActivity.inbox() {
                     LinearLayout.LayoutParams(px(30), px(30)).apply { rightMargin = px(15) },
                 )
             }
+            val muted = thread.any { it.flags and 16 != 0 }
+            if (muted) indicator("ic_cell_mute", "已静音")
             if (r.flags and 2 != 0) indicator("ic_cell_favorite", "已加旗标")
             if (r.flags and 12 != 0)
                 indicator(
@@ -476,7 +489,7 @@ fun MailActivity.inbox() {
             if (r.attached) indicator("ic_cell_attachment", "附件")
             title.addView(
                 oneLine(
-                        mailDate(r.date),
+                        mailDate(r.date, use24Hour = use24Hour),
                         33.75f,
                         if (unread) 0xff4876d9.toInt() else 0xff999999.toInt(),
                     )
@@ -529,58 +542,52 @@ fun MailActivity.inbox() {
                     else -> open(r)
                 }
             }
-            var x = 0f
-            var y = 0f
-            line.setOnTouchListener { v, e ->
-                if (editing) return@setOnTouchListener false
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        if (exposed !== v) collapse()
-                        v.animate().cancel()
-                        x = e.rawX - v.translationX
-                        y = e.rawY
-                    }
-                    MotionEvent.ACTION_MOVE ->
-                        if (abs(e.rawY - y) < px(55))
-                            v.translationX = (e.rawX - x).coerceIn(-px(350).toFloat(), 0f)
-                    MotionEvent.ACTION_CANCEL,
-                    MotionEvent.ACTION_UP -> {
-                        val swipe =
-                            e.actionMasked == MotionEvent.ACTION_UP && v.translationX < -px(150)
-                        if (swipe) {
-                            v.cancelLongPress()
-                            v.isPressed = false
-                            exposed = v
-                            v.animate().translationX(-px(350).toFloat()).setDuration(200).start()
-                            return@setOnTouchListener true
-                        }
-                        if (exposed === v) exposed = null
-                        val moved = abs(e.rawX - x) > px(25)
-                        v.animate().translationX(0f).setDuration(350).start()
-                        if (moved) {
-                            v.cancelLongPress()
-                            v.isPressed = false
-                            return@setOnTouchListener true
-                        }
-                    }
+            val ids = thread.map { it.id }
+            val slot =
+                SwipeRow(
+                    this,
+                    line,
+                    { !editing },
+                    { next ->
+                        if (exposed !== next) collapse()
+                        exposed = next
+                    },
+                )
+            fun change(action: () -> Unit) {
+                work(task = action) { if (root === page) inbox() }
+            }
+            slot.button(
+                if (unread) "ic_tool_mark_as_read" else "ic_tool_mark_as_unread",
+                if (unread) "标为已读" else "标为未读",
+                41,
+            ) {
+                change { ids.forEach { store.flags(it, 1, unread) } }
+            }
+            slot.button("ic_reply", "回复", 150, 100) {
+                work(task = { Wire.parse(store.raw(r.id).first) }) {
+                    if (root === page) respond(it, r)
                 }
-                false
             }
-            val slot = FrameLayout(this)
-            val actions = horizontal()
-            slot.addView(actions, FrameLayout.LayoutParams(px(350), -1, Gravity.END))
-            fun reveal(name: String, color: Int, run: () -> Unit) {
-                val b = label(name, 32f, -1)
-                b.gravity = Gravity.CENTER
-                b.setBackgroundColor(color)
-                b.setOnClickListener { work(task = run) { if (root === page) inbox() } }
-                actions.addView(b, LinearLayout.LayoutParams(0, -1, 1f))
+            slot.button("ic_folder", "移动", 269, 91) {
+                if (r.folder == "scheduled") tip("请先取消定时") else transfer(ids)
             }
-            reveal(if (unread) "标为已读" else "标为未读", 0xff517ad9.toInt()) {
-                thread.forEach { store.flags(it.id, 1, unread) }
+            val star = r.flags and 2 != 0
+            slot.button(
+                if (star) "ic_tool_favorite" else "ic_tool_unfavorite",
+                if (star) "取消旗标" else "标注旗标",
+                379,
+            ) {
+                change { ids.forEach { store.flags(it, 2, !star) } }
             }
-            reveal("删除", 0xffd65050.toInt()) { thread.forEach { trash(it.id) } }
-            slot.addView(line, -1, -1)
+            slot.button("ic_delete", "删除", 488) { change { ids.forEach { trash(it) } } }
+            slot.button(
+                if (muted) "ic_unmute" else "ic_mute",
+                if (muted) "取消静音" else "静音",
+                if (muted) 925 else 910,
+                if (muted) 90 else 120,
+            ) {
+                change { store.mute(a, ids, !muted) }
+            }
             append(slot, 208, 0)
             divider()
         }
@@ -607,66 +614,139 @@ fun MailActivity.refreshBox(id: Long, box: String = INBOX) {
 fun MailActivity.accountSettings() {
     page("账户设置") { settings() }
     val u = user
-    fun save(k: String, v: Any) {
+    val screen = root
+    column.isFocusableInTouchMode = true
+    column.requestFocus()
+    fun section(title: String, gap: Int) {
+        val heading = label(title, 33.75f, 0xff888888.toInt())
+        bindWhileAttached(heading) {
+            heading.typeface =
+                org.smartiscan.ui.Fonts.typeface(this, org.smartiscan.ui.Fonts.WEIGHT_BOLD)
+        }
+        append(heading, 46, 75, gap)
+    }
+    fun input(title: String, initial: String, position: String): TextField {
+        val single = position != "single"
+        val line = horizontal()
+        editorStyle(line, position, 45)
+        if (single) line.addView(label(title, 30f, 0xff999999.toInt()), px(120), -1)
+        val field = TextField(this)
+        embedded(field)
+        field.contentDescription = title
+        field.setSingleLine(single)
+        field.filters =
+            arrayOf(android.text.InputFilter.LengthFilter(if (single) 254 else MAX_TEXT))
+        field.setText(initial)
+        if (!single) field.gravity = Gravity.TOP or Gravity.START
+        line.addView(field, LinearLayout.LayoutParams(0, px(if (single) 52 else 238), 1f))
+        if (single) clearButton(line, field)
+        append(
+            line,
+            when (position) {
+                "single" -> 300
+                "top" -> 110
+                else -> 112
+            },
+            30,
+            if (position == "bottom") 0 else 10,
+        )
+        return field
+    }
+    section("账户信息", 38)
+    val name = input("姓名", u.name, "top")
+    val note = input("备注", u.note, "bottom")
+    section("邮件签名", 38)
+    val signature = input("邮件签名", u.signature, "single")
+    val external = ListItemSwitch(this)
+    external.setTitle("标记非本域名的邮件地址")
+    external.isChecked = u.markExternal
+    external.groupPosition = SINGLE
+    var busy = false
+    fun save(next: () -> Unit) {
+        if (busy) return
+        busy = true
+        val data =
+            u.copy(
+                name = name.text.toString().trim(),
+                note = note.text.toString().trim(),
+                signature = signature.text.toString(),
+                markExternal = external.isChecked,
+            )
         work(
+            fail = {
+                busy = false
+                tip("账户设置保存失败")
+            },
             task = {
-                store.option(u.id, k, v)
-                store.users().also { list ->
-                    if (k == "interval") SyncJob.schedule(this, list.first { it.id == u.id })
-                }
-            }
+                if (data != u)
+                    store.identity(u.id, data.name, data.note, data.signature, data.markExternal)
+                store.users()
+            },
         ) {
+            busy = false
             users = it
-            accountSettings()
+            if (root === screen) next()
         }
     }
-    fun toggle(title: String, k: String, enabled: Boolean) {
-        val r = ListItemSwitch(this)
-        r.groupPosition = SINGLE
-        r.setTitle(title)
-        r.isChecked = enabled
-        r.setOnCheckedChangeListener { _, on ->
-            save(k, if (!on) 0 else if (k == "interval") 15 else 1)
-        }
-        append(r, 150, 30, 15)
+    back = { save { settings() } }
+    section("服务器与密码", 35)
+    fun item(title: String, gap: Int, go: () -> Unit) {
+        val cell = ListItemText(this)
+        cell.groupPosition = SINGLE
+        cell.setTitle(title)
+        cell.setOnClickListener { save(go) }
+        append(cell, 150, 30, gap)
     }
-    row(u.address, u.note) { ask("备注", u.note) { save("note", it) } }
-    toggle("同步邮件", "interval", u.interval > 0)
-    row("同步频率", if (u.interval < 1) "手动" else u.interval.toString() + " 分钟") {
-        val choices = listOf(-1, 5, 10, 15, 30, 60)
-        choose("同步频率", choices.map { if (it < 1) "手动" else it.toString() + " 分钟" }) {
-            save("interval", choices[it])
+    item("邮件服务器", 15) {
+        work(task = { store.profile(u.id) }) { p ->
+            if (root === screen) {
+                if (p.oauth) tip("请通过授权服务管理此账户") else servers(p, "other", "其他邮箱", p.pop, u.id)
+            }
         }
     }
-    row("签名", u.signature) { ask("签名", u.signature) { save("signature", it) } }
-    for ((kind, title) in listOf("quick" to "快速回复", "vip" to "重要联系人", "blocked" to "已屏蔽联系人")) row(
-        title
-    ) {
-        editList(kind, title)
-    }
-    toggle("显示未读角标", "badges", u.badges)
-    toggle("邮件通知", "notify", u.notify)
-    row("添加账户") { welcome() }
-    button("删除账户") {
+    section("辅助功能", 35)
+    append(external, 150, 30, 15)
+    append(
+        label("开启此功能后，对非本域名的邮件地址，将给出特别标记，帮助你识别公司对外业务邮件和可能的欺诈邮件", 33.75f, 0xff888888.toInt()),
+        121,
+        75,
+        42,
+    )
+    val delete = LongButton(this)
+    delete.buttonStyle = LongButton.Style.RED
+    delete.text = "删除此账户"
+    delete.setOnClickListener {
         AlertDialog.Builder(this)
-            .setTitle("删除本机账户及其邮件？")
+            .setTitle("确定要删除此账户？")
             .setNegativeButton("取消", null)
-            .setPositiveButton("删除") { _, _ ->
+            .setPositiveButton("确认删除") { _, _ ->
                 work(
                     task = {
                         store.remove(u)
-                        getSystemService(JobScheduler::class.java)?.cancel(410000 + u.id.toInt())
                         store.users()
                     }
                 ) {
                     users = it
                     current = it.firstOrNull()?.id ?: 0
                     folder = INBOX
-                    inbox()
+                    query = ""
+                    settings()
                 }
             }
             .show()
     }
+    append(delete, 150, 30)
+    // Keep per-account controls below the original first screen.
+    item("快速回复", 545) { editList("quick", "快速回复") }
+    item("同步频率", 15) { frequency(user) { accountSettings() } }
+    val alerts = ListItemSwitch(this)
+    alerts.groupPosition = SINGLE
+    alerts.setTitle("邮件通知")
+    alerts.isChecked = u.notify
+    alerts.setOnCheckedChangeListener { _, enabled ->
+        work(task = { store.option(u.id, "notify", if (enabled) 1 else 0) })
+    }
+    append(alerts, 150, 30, 15)
 }
 
 fun MailActivity.editList(kind: String, title: String) {
@@ -685,20 +765,49 @@ fun MailActivity.editList(kind: String, title: String) {
             }
         }
     }
-    action("添加") { edit() }
+    bar.addRightView(symbol(MailSymbol.PLUS, "添加") { edit() })
     work(task = { store.values(id, kind) }) { items ->
-        if (root === screen)
-            items.forEach { v ->
-                row(v) {
-                    choose(title, listOf("编辑", "删除")) {
-                        if (it == 0) edit(v)
-                        else
-                            work(task = { store.listChange(id, kind, v, false) }) {
-                                editList(kind, title)
-                            }
-                    }
+        if (root !== screen) return@work
+        if (items.isEmpty() && kind != "quick") {
+            val vip = kind == "vip"
+            val image = ImageView(this)
+            bindWhileAttached(image) {
+                val empty = theme.getDrawable("app.email.ic_contact_empty")
+                image.setImageDrawable(empty ?: getDrawable(android.R.drawable.ic_menu_myplaces))
+                image.imageAlpha = if (empty == null) 48 else 255
+            }
+            append(image, 300, 390, if (vip) 764 else 784)
+            append(
+                label(if (vip) "暂未设置重要联系人" else "暂未添加屏蔽的联系人", 50f, 0xffcdcdcd.toInt()).apply {
+                    gravity = Gravity.CENTER
+                },
+                67,
+                30,
+                45,
+            )
+            append(
+                label(
+                        if (vip) "重要联系人的邮件在列表里会有星标提示，在通知栏会单独展示" else "邮件列表将不再展示被屏蔽的联系人发来的邮件",
+                        33.75f,
+                        0xffcdcdcd.toInt(),
+                    )
+                    .apply { gravity = Gravity.CENTER },
+                if (vip) 86 else 46,
+                150,
+                13,
+            )
+        }
+        items.forEach { v ->
+            row(v) {
+                choose(title, listOf("编辑", "删除")) {
+                    if (it == 0) edit(v)
+                    else
+                        work(task = { store.listChange(id, kind, v, false) }) {
+                            editList(kind, title)
+                        }
                 }
             }
+        }
     }
 }
 
@@ -737,30 +846,61 @@ private fun MailActivity.frequency(u: User, done: () -> Unit) {
 
 private fun MailActivity.accountBadges() {
     page("角标设置") { settings() }
-    users.forEachIndexed { i, u ->
-        val toggle = ListItemSwitch(this)
-        toggle.setTitle(u.note.ifBlank { u.address })
-        toggle.isChecked = u.badges
-        toggle.groupPosition =
-            when {
-                users.size == 1 -> SINGLE
-                i == 0 -> TOP
-                i == users.lastIndex -> BOTTOM
+    val screen = root
+    val checks = mutableListOf<ListItemCheck>()
+    fun refresh() {
+        checks[0].isChecked = users.all { it.badges }
+        users.forEachIndexed { i, u -> checks[i + 1].isChecked = u.badges }
+    }
+    (listOf("所有账户") + users.map { it.address }).forEachIndexed { i, name ->
+        val cell = ListItemCheck(this)
+        checks += cell
+        cell.setTitle(name)
+        cell.groupPosition =
+            when (i) {
+                0 -> TOP
+                users.size -> BOTTOM
                 else -> MIDDLE
             }
-        toggle.setOnCheckedChangeListener { _, enabled ->
+        cell.setOnClickListener {
+            val enable = if (i == 0) !users.all { it.badges } else !users[i - 1].badges
+            val targets = if (i == 0) users else listOf(users[i - 1])
+            checks.forEach { it.isEnabled = false }
             work(
+                fail = {
+                    checks.forEach { it.isEnabled = true }
+                    refresh()
+                    tip("角标设置保存失败")
+                },
                 task = {
-                    store.option(u.id, "badges", if (enabled) 1 else 0)
+                    store.db.beginTransaction()
+                    try {
+                        targets.forEach { store.option(it.id, "badges", if (enable) 1 else 0) }
+                        store.db.setTransactionSuccessful()
+                    } finally {
+                        store.db.endTransaction()
+                    }
                     store.users()
-                }
+                },
             ) {
                 users = it
+                if (root === screen) {
+                    checks.forEach { it.isEnabled = true }
+                    refresh()
+                }
             }
         }
-        append(toggle, 150, 30, if (i == 0) 35 else 0)
+        append(cell, 150, 30, if (i == 0) 48 else 0)
     }
-    append(label("选择在桌面图标上显示未读数的账户", 33.75f, 0xff888888.toInt()), -2, 75, 20)
+    refresh()
+    append(
+        label("邮件图标的角标将显示所选账户未读邮件的数量总和", 33.75f, 0xff888888.toInt()).apply {
+            gravity = Gravity.CENTER
+        },
+        46,
+        30,
+        23,
+    )
 }
 
 fun MailActivity.settings() {

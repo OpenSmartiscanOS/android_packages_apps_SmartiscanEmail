@@ -372,9 +372,33 @@ open class MailActivity : Activity() {
         ImageView(this).apply {
             contentDescription = desc
             bindWhileAttached(this) {
+                val art = theme.getDrawable("app.email." + name)
+                val inset = if (art == null && name == "ic_tool_creat") px(16) else 0
+                setPadding(0, inset, 0, inset)
                 setImageDrawable(
-                    theme.getDrawable("app.email." + name)
-                        ?: getDrawable(android.R.drawable.ic_menu_more)
+                    art
+                        ?: getDrawable(
+                            when (name) {
+                                "ic_tool_creat" -> android.R.drawable.ic_menu_edit
+                                "ic_tool_refresh" -> android.R.drawable.ic_popup_sync
+                                "ic_tool_options" -> android.R.drawable.ic_menu_agenda
+                                "ic_tool_mark_as_read",
+                                "ic_tool_mark_as_unread" -> android.R.drawable.ic_dialog_email
+                                "ic_reply",
+                                "ic_tool_reply" -> android.R.drawable.ic_menu_revert
+                                "ic_tool_reply_all" -> android.R.drawable.ic_menu_share
+                                "ic_tool_forward" -> android.R.drawable.ic_menu_send
+                                "ic_tool_favorite" -> android.R.drawable.btn_star_big_on
+                                "ic_tool_unfavorite" -> android.R.drawable.btn_star_big_off
+                                "ic_folder" -> android.R.drawable.ic_menu_save
+                                "ic_delete" -> android.R.drawable.ic_menu_delete
+                                "ic_mute" -> android.R.drawable.ic_lock_silent_mode
+                                "ic_unmute" -> android.R.drawable.ic_lock_silent_mode_off
+                                "ic_add_attachment" -> android.R.drawable.ic_menu_add
+                                "ic_change_account" -> android.R.drawable.ic_menu_rotate
+                                else -> android.R.drawable.ic_menu_more
+                            }
+                        )
                 )
             }
             setOnClickListener { go() }
