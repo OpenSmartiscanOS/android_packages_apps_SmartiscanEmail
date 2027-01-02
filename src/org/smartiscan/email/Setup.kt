@@ -168,7 +168,9 @@ private fun MailActivity.basics(key: String, title: String) {
             )
         if (manual || defaults == null) types(p, key, title) else verify(p)
     }
-    val next = action("下一步") { proceed(false) }
+    val next = SetupNextButton(this)
+    next.setOnClickListener { proceed(false) }
+    bar.addRightView(next)
     next.layoutParams = next.layoutParams.apply { width = px(185) }
     next.isEnabled = false
     fun enable() {

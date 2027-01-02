@@ -19,6 +19,15 @@ class Runner : Instrumentation() {
         val output = Bundle()
         var stage = "start"
         try {
+            if (args.getString("mode") == "setup-ui") {
+                stage = "setup form UI"
+                val setup = SetupUiTest(this, args.getString("session_token"))
+                output.putString("evidence", setup.evidencePath)
+                output.putString("geometry", setup.run())
+                output.putString("result", "PASS")
+                finish(-1, output)
+                return
+            }
             val store = Store.get(targetContext)
             val addr = "p412@example.invalid"
             val existing = store.users().find { it.address == addr }
